@@ -46,6 +46,8 @@ public class Api(HttpClient http)
         if (_token is not null) q.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
         try { return await http.SendAsync(q); }
         catch (HttpRequestException) { throw new ApiException(0, "offline", "Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại."); }
+        // Phải bắt riêng: Blazor lặng lẽ bỏ qua việc bị hủy, màn hình sẽ kẹt ở trạng thái đang chờ.
+        catch (TaskCanceledException) { throw new ApiException(0, "timeout", "Máy chủ trả lời quá lâu. Hãy thử lại."); }
     }
 
     static async Task<ApiException> Error(HttpResponseMessage r)
