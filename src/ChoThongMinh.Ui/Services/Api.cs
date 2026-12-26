@@ -72,6 +72,7 @@ public class Api(HttpClient http)
     public async Task<T> Post<T>(string url, object body) => (await (await Send(HttpMethod.Post, url, () => JsonContent.Create(body))).Content.ReadFromJsonAsync<T>(Json))!;
     public Task Put(string url, object body) => Send(HttpMethod.Put, url, () => JsonContent.Create(body));
     public Task Delete(string url) => Send(HttpMethod.Delete, url, null);
+    public async Task<T> Upload<T>(string url, byte[] data, string name) => (await (await Send(HttpMethod.Post, url, () => new MultipartFormDataContent { { new ByteArrayContent(data), "file", name } })).Content.ReadFromJsonAsync<T>(Json))!;
     public Task Upload(string url, byte[] data, string name) => Send(HttpMethod.Post, url, () => new MultipartFormDataContent { { new ByteArrayContent(data), "file", name } });
 
     /// <summary>Đăng nhập, đăng ký, cài đặt, đổi mật khẩu đều trả về phiên mới.</summary>

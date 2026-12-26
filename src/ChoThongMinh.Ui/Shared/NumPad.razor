@@ -1,0 +1,20 @@
+@* Bàn phím số cho màn hình cảm ứng không có bàn phím. *@
+<div class="pad-back" @onclick="Cancel">
+    <div class="pad" role="dialog" aria-modal="true" aria-label="@Title" @onclick:stopPropagation>
+        <p>@Title</p>
+        <output>@(_s.Length == 0 ? "0" : Texts.Number(decimal.Parse(_s))) <small>@Suffix</small></output>
+        <div class="keys">
+            @foreach (var k in new[] { "7", "8", "9", "4", "5", "6", "1", "2", "3", "000", "0" }) { <button @onclick="() => Key(k)">@k</button> }
+            <button aria-label="Xóa một số" @onclick="@(() => _s = _s.Length > 0 ? _s[..^1] : "")">←</button>
+        </div>
+        <div class="row"><button @onclick="Cancel">Bỏ</button><button class="main" @onclick="@(() => Done.InvokeAsync(_s.Length == 0 ? 0 : decimal.Parse(_s)))">Xong</button></div>
+    </div>
+</div>
+@code {
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public string Suffix { get; set; } = "";
+    [Parameter] public EventCallback<decimal> Done { get; set; }
+    [Parameter] public EventCallback Cancel { get; set; }
+    string _s = "";
+    void Key(string k) { if ((_s + k).Length <= 9) _s = (_s + k).TrimStart('0'); }
+}

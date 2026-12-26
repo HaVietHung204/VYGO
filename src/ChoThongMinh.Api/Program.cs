@@ -23,7 +23,9 @@ var jwt = new JwtIssuer(cfg, dataDir);
 builder.Services.AddSingleton<IAccessTokenIssuer>(jwt);
 builder.Services.AddSingleton<IFileStore>(new DiskFileStore(filesDir));
 builder.Services.AddScoped<CurrentUser>().AddScoped<Access>().AddScoped<SampleData>().AddScoped<AuthService>().AddScoped<MarketService>()
-    .AddScoped<StallService>().AddScoped<CatalogService>().AddScoped<ProductService>().AddScoped<StockService>();
+    .AddScoped<StallService>().AddScoped<CatalogService>().AddScoped<ProductService>().AddScoped<StockService>()
+    .AddScoped<SaleService>().AddScoped<RecognitionService>().AddScoped<DishService>();
+builder.Services.AddSingleton<IImageEmbedder>(new DinoEmbedder(Path.Combine(dataDir, "models")));
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o =>
 {

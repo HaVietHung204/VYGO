@@ -27,6 +27,16 @@ Bảng dữ liệu được tạo và nâng cấp tự động khi khởi độn
 
 Mật khẩu `cho_dev_local` chỉ dùng trên máy lập trình. Khi đưa lên mạng: đổi mật khẩu MySQL, đặt chuỗi kết nối bằng biến môi trường `ConnectionStrings__Main`, dùng HTTPS và đặt `ASPNETCORE_ENVIRONMENT=Production`.
 
+## Màn hình cân
+
+Vào **Bán hàng**, chọn quầy, bấm **Mở màn hình cân** (địa chỉ `/can/{mã quầy}`). Bấm F11 để xem toàn màn hình.
+
+- Số kg hiện lấy từ cân giả lập. Có cân thật thì viết một lớp theo giao diện `IScale` (`src/ChoThongMinh.Ui/Services/Scale.cs`) và đăng ký thay `SimulatedScale` trong `src/ChoThongMinh.Web/Program.cs`.
+- Bấm **Bật camera AI** để dùng webcam. AI học theo từng quầy: mỗi lần người bán chọn món rồi thêm vào hóa đơn là một lần dạy. Nên dạy mỗi món từ 3 lần.
+- Lần đầu dùng AI, máy chủ tự tải mô hình DINOv2-small (24 MB) về `App_Data/models`, sau đó chạy ngay trên CPU, không cần mạng.
+- Trình duyệt chỉ cho dùng camera ở `localhost` hoặc HTTPS.
+- Nhập ngân hàng và số tài khoản trong **Thông tin quầy** để hiện mã QR. Máy chưa tự biết tiền đã về.
+
 ## Cấu trúc
 
 | Thư mục | Nội dung |

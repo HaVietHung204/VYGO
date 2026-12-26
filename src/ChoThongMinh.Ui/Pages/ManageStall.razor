@@ -4,7 +4,7 @@
 @if (_s is not null)
 {
     <p><a href="ban-hang">← Quầy của tôi</a></p>
-    <div class="row between"><h1>@_s.Stall.Name</h1>
+    <div class="row between"><h1>@_s.Stall.Name</h1><a class="button" href="@($"can/{Id}")">Mở màn hình cân</a>
         @if (_s.Stall.Status == StallStatus.Active) { <button class="@(_s.Stall.IsOpen ? "" : "main")" @onclick="ToggleOpen" disabled="@Busy">@(_s.Stall.IsOpen ? "Đang mở, bấm để nghỉ" : "Mở bán hôm nay")</button> }
     </div>
     @if (_s.Stall.Status != StallStatus.Active) { <p class="note"><b>@_s.Stall.Status.Name().</b> @(_s.StatusNote ?? "Bạn vẫn thêm món được trong lúc chờ. Khách chưa thấy quầy này.")</p> }

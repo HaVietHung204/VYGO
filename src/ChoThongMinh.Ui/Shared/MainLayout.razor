@@ -3,6 +3,8 @@
 @inject Api Api
 @inject Toasts Toast
 @inject NavigationManager Nav
+@if (!Kiosk)
+{
 <header class="top">
     <a class="brand" href="">Chợ thông minh</a>
     <nav>
@@ -12,9 +14,12 @@
         @if (Api.User is null) { <NavLink href="dang-nhap">Đăng nhập</NavLink> } else { <NavLink href="tai-khoan">Tài khoản</NavLink> }
     </nav>
 </header>
-<main>@if (Api.Ready) { @Body } else { <p class="loading">Đang mở chợ…</p> }</main>
+}
+<main class="@(Kiosk ? "kiosk" : "")">@if (Api.Ready) { @Body } else { <p class="loading">Đang mở chợ…</p> }</main>
 <div class="toasts" role="status">@if (Toast.Text is not null) { <div class="toast @(Toast.IsError ? "bad" : "")">@Toast.Text</div> }</div>
 @code {
+    // Màn hình cân dùng trọn màn hình, không có thanh menu.
+    bool Kiosk => Nav.ToBaseRelativePath(Nav.Uri).StartsWith("can/");
     protected override async Task OnInitializedAsync()
     {
         Api.Changed += Redraw; Toast.Changed += Redraw;

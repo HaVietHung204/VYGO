@@ -22,6 +22,8 @@ public static class Endpoints
     static CookieOptions Options(HttpContext c, DateTimeOffset? exp) => new() { HttpOnly = true, Secure = c.Request.IsHttps, SameSite = SameSiteMode.Strict, Path = "/api/v1/auth", Expires = exp };
     static string? Token(HttpContext c, RefreshRequest? r) => IsWeb(c) ? c.Request.Cookies[Cookie] : r?.RefreshToken;
 
+    static async Task<byte[]> Bytes(IFormFile f, CancellationToken ct) { using var ms = new MemoryStream(); await f.CopyToAsync(ms, ct); return ms.ToArray(); }
+
     public static void MapApi(this WebApplication app)
     {
         var api = app.MapGroup("/api/v1").AddEndpointFilter<ValidationFilter>();
@@ -79,6 +81,20 @@ public static class Endpoints
         stalls.MapGet("/products/manage", (Guid id, bool? inactive, ProductService s) => s.Manage(id, inactive ?? false));
         stalls.MapPost("/products", (Guid id, SaveProductRequest r, ProductService s) => s.Save(id, null, r));
         stalls.MapPost("/products/daily", async (Guid id, DailyUpdateRequest r, ProductService s) => { await s.DailyUpdate(id, r); return Results.NoContent(); });
+
+        var till = stalls.MapGroup("").WithTags("Cân và hóa đơn");
+        till.MapPost("/sales", (Guid id, CreateSaleRequest r, SaleService s) => s.Create(id, r));
+        // Khoảng thời gian theo UTC; máy khách tự tính "hôm nay" theo giờ của mình.
+        till.MapGet("/sales", (Guid id, DateTimeOffset? from, DateTimeOffset? to, int? page, int? size, SaleService s) => s.List(id, from, to, page ?? 1, size ?? 50));
+        till.MapPost("/sales/{saleId:guid}/cancel", (Guid id, Guid saleId, SaleService s) => s.Cancel(id, saleId));
+        till.MapGet("/payment-qr", (Guid id, decimal amount, SaleService s) => s.Qr(id, amount));
+        till.MapPost("/recognize", async (Guid id, IFormFile file, RecognitionService s, CancellationToken ct) => await s.Recognize(id, await Bytes(file, ct), ct))
+            .DisableAntiforgery().WithMetadata(new RequestSizeLimitAttribute(5 * 1024 * 1024));
+        till.MapPost("/recognize/{productId:guid}/samples", async (Guid id, Guid productId, IFormFile file, RecognitionService s, CancellationToken ct) => { await s.Learn(id, productId, await Bytes(file, ct), ct); return Results.NoContent(); })
+            .DisableAntiforgery().WithMetadata(new RequestSizeLimitAttribute(5 * 1024 * 1024));
+        till.MapDelete("/recognize/{productId:guid}/samples", async (Guid id, Guid productId, RecognitionService s) => { await s.Forget(id, productId); return Results.NoContent(); });
+
+        markets.MapGet("/{id:guid}/dishes", (Guid id, Guid? stallId, int? people, decimal? budget, Guid[]? have, DishService s) => s.Suggest(id, stallId, people ?? 4, budget, have ?? [])).WithTags("Gợi ý món ăn");
 
         var products = api.MapGroup("/products/{id:guid}").WithTags("Sản phẩm, giá, tồn kho");
         products.MapPut("", (Guid id, SaveProductRequest r, ProductService s) => s.Save(null, id, r));

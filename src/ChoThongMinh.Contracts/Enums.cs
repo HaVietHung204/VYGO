@@ -14,3 +14,6 @@ public enum Availability { InStock = 1, Low = 2, OutOfStock = 3 }
 public enum StockMode { StatusOnly = 1, Quantity = 2 }
 
 public enum StockMovementType { Receive = 1, Sale = 2, Waste = 3, Count = 4, Return = 5 }
+
+public enum PaymentMethod { Cash = 1, Transfer = 2 }
+public enum SaleStatus { Completed = 1, Cancelled = 2 }

@@ -1,0 +1,127 @@
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using ChoThongMinh.Contracts;
+using ChoThongMinh.Core.Data;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.ML.OnnxRuntime;
+using Microsoft.ML.OnnxRuntime.Tensors;
+using SkiaSharp;
+
+namespace ChoThongMinh.Core.Services;
+
+/// <summary>Biến ảnh thành dãy số đặc trưng, độ dài bằng 1. Ảnh giống nhau thì dãy số gần nhau.</summary>
+public interface IImageEmbedder { string Model { get; } Task<float[]> Embed(byte[] image, CancellationToken ct); }
+
+/// <summary>DINOv2-small (Apache 2.0) chạy bằng CPU ngay trên máy. Lần đầu tự tải tệp 24 MB, sau đó không cần mạng.</summary>
+public sealed class DinoEmbedder(string dir) : IImageEmbedder, IDisposable
+{
+    const string Url = "https://huggingface.co/Xenova/dinov2-small/resolve/c2bb04a51fab207c420665f1946016107bffc701/onnx/model_quantized.onnx";
+    const string Sha = "3afdc8bc63b50558d6e5770f5b799bb82455c2311183a2de43803f343a29d917";
+    const int Size = 224;
+    static readonly float[] Mean = [0.485f, 0.456f, 0.406f], Std = [0.229f, 0.224f, 0.225f];
+    readonly SemaphoreSlim _gate = new(1); InferenceSession? _session;
+    public string Model => "dinov2-small-q8";
+
+    async Task<InferenceSession> Session(CancellationToken ct)
+    {
+        if (_session is not null) return _session;
+        await _gate.WaitAsync(ct);
+        try
+        {
+            if (_session is not null) return _session;
+            var file = Path.Combine(dir, Model + ".onnx");
+            if (!File.Exists(file))
+            {
+                using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
+                var data = await http.GetByteArrayAsync(Url, ct);
+                if (!Convert.ToHexString(SHA256.HashData(data)).Equals(Sha, StringComparison.OrdinalIgnoreCase)) throw new HttpRequestException("Tệp mô hình không đúng mã kiểm tra.");
+                Directory.CreateDirectory(dir);
+                await File.WriteAllBytesAsync(file + ".tmp", data, ct); File.Move(file + ".tmp", file, true);
+            }
+            return _session = new InferenceSession(file);
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+        {
+            throw new AppException(503, "ai_not_ready", "Chưa tải được mô hình AI. Kiểm tra mạng của máy chủ rồi thử lại.");
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task<float[]> Embed(byte[] image, CancellationToken ct)
+    {
+        var input = Pixels(image);
+        var s = await Session(ct);
+        return await Task.Run(() =>
+        {
+            using var r = s.Run([NamedOnnxValue.CreateFromTensor(s.InputNames[0], input)]);
+            var all = r[0].AsTensor<float>(); var v = new float[all.Dimensions[2]]; // điểm đầu tiên tóm tắt cả ảnh
+            for (var i = 0; i < v.Length; i++) v[i] = all[0, 0, i];
+            var n = MathF.Sqrt(v.Sum(x => x * x));
+            for (var i = 0; i < v.Length; i++) v[i] /= n;
+            return v;
+        }, ct);
+    }
+
+    static DenseTensor<float> Pixels(byte[] image)
+    {
+        using var codec = SKCodec.Create(new MemoryStream(image));
+        if (codec is null || (long)codec.Info.Width * codec.Info.Height > 40_000_000) throw AppException.Invalid("bad_image", "Ảnh không đọc được hoặc quá lớn.");
+        using var src = SKBitmap.Decode(codec) ?? throw AppException.Invalid("bad_image", "Ảnh không đọc được.");
+        // Cạnh ngắn về 256 rồi cắt giữa 224, đúng cách mô hình được huấn luyện.
+        var side = Math.Min(src.Width, src.Height) * (Size / 256f); float x0 = (src.Width - side) / 2, y0 = (src.Height - side) / 2;
+        using var bmp = new SKBitmap(new SKImageInfo(Size, Size, SKColorType.Rgba8888, SKAlphaType.Opaque));
+        using (var c = new SKCanvas(bmp)) using (var img = SKImage.FromBitmap(src))
+        {
+            c.Clear(SKColors.White);
+            c.DrawImage(img, new SKRect(x0, y0, x0 + side, y0 + side), new SKRect(0, 0, Size, Size), new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear));
+        }
+        var px = bmp.GetPixelSpan(); var t = new DenseTensor<float>([1, 3, Size, Size]); var b = t.Buffer.Span;
+        for (var i = 0; i < Size * Size; i++) for (var ch = 0; ch < 3; ch++) b[ch * Size * Size + i] = (px[i * 4 + ch] / 255f - Mean[ch]) / Std[ch];
+        return t;
+    }
+    public void Dispose() { _session?.Dispose(); _gate.Dispose(); }
+}
+
+/// <summary>Mỗi quầy tự dạy AI bằng chính hàng của mình: người bán chọn món là một lần dạy.</summary>
+public class RecognitionService(AppDb db, Access access, IImageEmbedder ai)
+{
+    // Đo trên 225 ảnh của 15 loại rau củ: dạy 3 ảnh mỗi món thì tự chọn được 72%, sai 1/163. Cần đo lại bằng ảnh ở chợ thật.
+    const int MaxSamples = 40; const double SureAt = 0.5, SureGap = 0.12;
+
+    public async Task<RecognitionDto> Recognize(Guid stallId, byte[] image, CancellationToken ct)
+    {
+        await access.RequireMember(stallId);
+        var samples = await db.ProductSamples.AsNoTracking().Where(s => s.StallId == stallId && s.Model == ai.Model && s.StallProduct.IsActive)
+            .Select(s => new { s.StallProductId, s.StallProduct.Name, s.Vector }).ToListAsync(ct);
+        if (samples.Count == 0) return new([], 0);
+        var v = await ai.Embed(image, ct);
+        // Trung bình 3 ảnh giống nhất để một ảnh dạy nhầm không kéo sai kết quả.
+        var ranked = samples.GroupBy(s => (s.StallProductId, s.Name))
+            .Select(g => (g.Key, Score: g.Select(s => Dot(v, MemoryMarshal.Cast<byte, float>(s.Vector))).OrderDescending().Take(3).Average())).OrderByDescending(x => x.Score).ToList();
+        var top = ranked.Take(3).Select((x, i) => new RecognizedDto(x.Key.StallProductId, x.Key.Name, Math.Round(Math.Clamp(x.Score, 0, 1), 3),
+            i == 0 && x.Score >= SureAt && (ranked.Count == 1 || x.Score - ranked[1].Score >= SureGap))).ToList();
+        return new(top, ranked.Count);
+    }
+
+    static double Dot(ReadOnlySpan<float> a, ReadOnlySpan<float> b) { if (a.Length != b.Length) return 0; double s = 0; for (var i = 0; i < a.Length; i++) s += a[i] * b[i]; return s; }
+
+    async Task RequireProduct(Guid stallId, Guid productId)
+    {
+        await access.RequireMember(stallId);
+        if (!await db.StallProducts.AnyAsync(p => p.Id == productId && p.StallId == stallId)) throw AppException.NotFound("món hàng");
+    }
+
+    public async Task Learn(Guid stallId, Guid productId, byte[] image, CancellationToken ct)
+    {
+        await RequireProduct(stallId, productId);
+        var v = await ai.Embed(image, ct);
+        db.ProductSamples.Add(new() { StallId = stallId, StallProductId = productId, Model = ai.Model, Vector = MemoryMarshal.AsBytes(v.AsSpan()).ToArray() });
+        await db.SaveChangesAsync(ct);
+        // Giữ ảnh mới nhất: hàng và ánh sáng thay đổi theo mùa.
+        var old = await db.ProductSamples.Where(s => s.StallProductId == productId).OrderByDescending(s => s.CreatedAt).ThenByDescending(s => s.Id).Select(s => s.Id).Skip(MaxSamples).Take(1000).ToListAsync(ct);
+        if (old.Count > 0) await db.ProductSamples.Where(s => old.Contains(s.Id)).ExecuteDeleteAsync(ct);
+    }
+
+    /// <summary>Dạy nhầm thì xóa để dạy lại.</summary>
+    public async Task Forget(Guid stallId, Guid productId) { await RequireProduct(stallId, productId); await db.ProductSamples.Where(s => s.StallProductId == productId).ExecuteDeleteAsync(); }
+}

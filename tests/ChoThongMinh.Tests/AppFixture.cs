@@ -34,7 +34,7 @@ public class AppFixture : WebApplicationFactory<Program>, IAsyncLifetime
     {
         b.UseSetting("ConnectionStrings:Main", $"{TestServer};Database={_db}").UseSetting("DataDir", _dir).UseSetting("RateLimit:AuthPerMinute", "100000");
         b.UseEnvironment("Testing");
-        b.ConfigureServices(s => s.AddSingleton<IStartupFilter, RemoteIp>());
+        b.ConfigureServices(s => s.AddSingleton<IStartupFilter, RemoteIp>().AddSingleton<ChoThongMinh.Core.Services.IImageEmbedder, FakeEmbedder>());
     }
 
     public async Task InitializeAsync()
