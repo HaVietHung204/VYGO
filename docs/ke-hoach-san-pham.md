@@ -23,10 +23,10 @@ Trạng thái: **Xong**, **Đang làm**, **Chưa làm**, **Chờ** (cần thứ 
 
 | Việc | Xong khi | Trạng thái |
 |---|---|---|
-| Bán khi mất mạng | Hóa đơn lưu tại cân, có mạng thì tự gửi, không trùng, không mất | Chưa làm |
-| Báo cáo chủ quầy | Doanh thu, lãi gộp, món bán chạy, hao hụt theo ngày, tuần, tháng | Chưa làm |
-| In phiếu và tem | In từ màn hình cân: tên món, số cân, giá, mã QR | Chưa làm; thử thật cần máy in |
-| Sao lưu | Tự sao lưu hằng ngày, có lệnh khôi phục đã thử | Chưa làm |
+| Bán khi mất mạng | Hóa đơn lưu tại cân, có mạng thì tự gửi, không trùng, không mất | Xong |
+| Báo cáo chủ quầy | Doanh thu, lãi gộp, món bán chạy, hao hụt theo ngày, tuần, tháng | Xong |
+| In phiếu và tem | In từ màn hình cân: tên món, số cân, giá, mã QR | Xong phần mềm; chưa thử với máy in thật |
+| Sao lưu | Tự sao lưu hằng ngày, có lệnh khôi phục đã thử | Xong; chưa thử trên Windows |
 
 ## Đợt 3: AI giúp người bán
 

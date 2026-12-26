@@ -51,6 +51,27 @@ Mất kết nối, cân ngừng gửi số hoặc quá tải thì màn hình bá
 
 Chưa có cân vẫn thử được: tạo một cặp cổng COM ảo (ví dụ bằng com0com), chạy `dotnet run --project src/ChoThongMinh.ScaleAgent -- --fake COM5` để giả làm cân, còn `scale.json` đặt cổng kia.
 
+## Bán khi mất mạng
+
+Mở màn hình cân một lần khi có mạng, sau đó mất mạng vẫn bán, vẫn tạo mã QR và tải lại trang được. Hóa đơn nằm trên máy, có mạng thì tự gửi, không bị trùng. Khi mất mạng, AI, đơn đặt và danh sách đã bán tạm nghỉ.
+
+- Tải lại trang khi mất mạng chỉ được ở `localhost` hoặc HTTPS.
+- Đừng xóa dữ liệu trình duyệt khi màn hình còn báo hóa đơn chờ gửi.
+
+## In phiếu và tem
+
+Cài máy in vào Windows, đặt làm mặc định, rồi chọn khổ giấy ở thẻ **In** trên màn hình cân. Muốn in thẳng không hỏi thì mở Chrome với `--kiosk-printing`. Phiếu này không phải hóa đơn thuế.
+
+## Sao lưu và khôi phục
+
+Mỗi ngày chương trình tự tạo một tệp zip gồm dữ liệu và ảnh trong `src/ChoThongMinh.Api/App_Data/backups`, giữ 14 bản gần nhất. Xem và sao lưu ngay ở **Quản trị**, thẻ **Sao lưu**. Nên đặt `Backup:Folder` sang ổ khác. Không thấy `mysqldump` thì ghi thư mục `bin` của MySQL vào `Backup:ToolsDir`.
+
+Khôi phục chỉ chạy vào cơ sở dữ liệu trống, để không ghi đè dữ liệu đang dùng:
+
+1. Tạo cơ sở dữ liệu mới: ``create database chothongminh_moi character set utf8mb4 collate utf8mb4_0900_ai_ci;``
+2. Sửa `ConnectionStrings:Main` trỏ sang `chothongminh_moi`.
+3. Chạy `dotnet run --project src/ChoThongMinh.Api -- --restore "đường-dẫn-tệp.zip"`, rồi chạy lại như bình thường.
+
 ## Trợ lý AI (hiểu câu nói và ảnh)
 
 Chạy ngay trên máy, câu nói và ảnh không gửi ra ngoài.

@@ -9,9 +9,9 @@ namespace ChoThongMinh.Ui.Services;
 public class ApiException(int status, string code, string message) : Exception(message) { public int Status => status; public string Code => code; }
 
 /// <summary>Nơi duy nhất gọi máy chủ. App sau này gọi đúng các địa chỉ này.</summary>
-public class Api(HttpClient http)
+public class Api(HttpClient http, LocalStore store)
 {
-    string? _token; DateTime _expires; Task<bool>? _refreshing;
+    const string Me = "ctm_toi"; string? _token; DateTime _expires; Task<bool>? _refreshing;
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public MeDto? User { get; private set; }
@@ -21,8 +21,8 @@ public class Api(HttpClient http)
     public bool IsAdmin => User?.Roles.Any(r => r.Role == Role.SystemAdmin) == true;
     public bool IsManager => IsAdmin || User?.Roles.Any(r => r.Role == Role.MarketManager) == true;
 
-    /// <summary>Khôi phục phiên từ cookie khi mở trang.</summary>
-    public async Task Start() { if (!Ready) { try { await Refresh(); } catch (ApiException) { } Ready = true; Changed?.Invoke(); } }
+    /// <summary>Khôi phục phiên từ cookie khi mở trang. Mất mạng thì dùng tên và quyền đã nhớ, để màn hình cân vẫn mở được; máy chủ vẫn kiểm tra lại khi có mạng.</summary>
+    public async Task Start() { if (!Ready) { try { await Refresh(); } catch (ApiException) { User = await store.Get<MeDto>(Me); } Ready = true; Changed?.Invoke(); } }
 
     Task<bool> Refresh() => _refreshing ??= DoRefresh();
     async Task<bool> DoRefresh()
@@ -30,21 +30,22 @@ public class Api(HttpClient http)
         try
         {
             var r = await Raw(HttpMethod.Post, "auth/refresh", JsonContent.Create(new RefreshRequest()));
-            if (r.StatusCode == HttpStatusCode.Unauthorized) { Set(null); return false; }
+            if (r.StatusCode == HttpStatusCode.Unauthorized) { await Set(null); return false; }
             if (!r.IsSuccessStatusCode) throw await Error(r);
-            Set(await r.Content.ReadFromJsonAsync<AuthResponse>(Json)); return true;
+            await Set(await r.Content.ReadFromJsonAsync<AuthResponse>(Json)); return true;
         }
         finally { _refreshing = null; }
     }
 
-    void Set(AuthResponse? r) { _token = r?.AccessToken; _expires = r?.AccessTokenExpiresAt ?? default; User = r?.User; Changed?.Invoke(); }
+    async Task Set(AuthResponse? r) { _token = r?.AccessToken; _expires = r?.AccessTokenExpiresAt ?? default; User = r?.User; if (User is null) await store.Remove(Me); else await store.Set(Me, User); Changed?.Invoke(); }
 
-    async Task<HttpResponseMessage> Raw(HttpMethod m, string url, HttpContent? body)
+    async Task<HttpResponseMessage> Raw(HttpMethod m, string url, HttpContent? body, int seconds = 20)
     {
         var q = new HttpRequestMessage(m, "api/v1/" + url) { Content = body };
         q.Headers.Add("X-Client", "web");
         if (_token is not null) q.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
-        try { return await http.SendAsync(q); }
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
+        try { return await http.SendAsync(q, limit.Token); }
         catch (HttpRequestException) { throw new ApiException(0, "offline", "Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại."); }
         // Phải bắt riêng: Blazor lặng lẽ bỏ qua việc bị hủy, màn hình sẽ kẹt ở trạng thái đang chờ.
         catch (TaskCanceledException) { throw new ApiException(0, "timeout", "Máy chủ trả lời quá lâu. Hãy thử lại."); }
@@ -60,18 +61,18 @@ public class Api(HttpClient http)
         catch (Exception) { return new((int)r.StatusCode, "", $"Máy chủ báo lỗi {(int)r.StatusCode}."); }
     }
 
-    async Task<HttpResponseMessage> Send(HttpMethod m, string url, Func<HttpContent>? body)
+    async Task<HttpResponseMessage> Send(HttpMethod m, string url, Func<HttpContent>? body, int seconds = 20)
     {
-        if (_token is not null && _expires < DateTime.UtcNow.AddSeconds(20)) await Refresh();
-        var r = await Raw(m, url, body?.Invoke());
-        if (r.StatusCode == HttpStatusCode.Unauthorized && _token is not null && await Refresh()) r = await Raw(m, url, body?.Invoke());
+        if (User is not null && _expires < DateTime.UtcNow.AddSeconds(20)) await Refresh();
+        var r = await Raw(m, url, body?.Invoke(), seconds);
+        if (r.StatusCode == HttpStatusCode.Unauthorized && _token is not null && await Refresh()) r = await Raw(m, url, body?.Invoke(), seconds);
         if (!r.IsSuccessStatusCode) throw await Error(r);
         return r;
     }
 
-    public async Task<T> Get<T>(string url) => (await (await Send(HttpMethod.Get, url, null)).Content.ReadFromJsonAsync<T>(Json))!;
-    public Task Post(string url, object body) => Send(HttpMethod.Post, url, () => JsonContent.Create(body));
-    public async Task<T> Post<T>(string url, object body) => (await (await Send(HttpMethod.Post, url, () => JsonContent.Create(body))).Content.ReadFromJsonAsync<T>(Json))!;
+    public async Task<T> Get<T>(string url, int seconds = 20) => (await (await Send(HttpMethod.Get, url, null, seconds)).Content.ReadFromJsonAsync<T>(Json))!;
+    public Task Post(string url, object body, int seconds = 20) => Send(HttpMethod.Post, url, () => JsonContent.Create(body), seconds);
+    public async Task<T> Post<T>(string url, object body, int seconds = 20) => (await (await Send(HttpMethod.Post, url, () => JsonContent.Create(body), seconds)).Content.ReadFromJsonAsync<T>(Json))!;
     public Task Put(string url, object body) => Send(HttpMethod.Put, url, () => JsonContent.Create(body));
     public Task Delete(string url) => Send(HttpMethod.Delete, url, null);
     /// <summary>Gửi câu nói, ảnh, hoặc cả hai cho trợ lý AI.</summary>
@@ -80,13 +81,13 @@ public class Api(HttpClient http)
         var f = new MultipartFormDataContent { { new StringContent(text), "text" } };
         if (photo is not null) f.Add(new ByteArrayContent(photo), "file", "anh.jpg");
         return f;
-    })).Content.ReadFromJsonAsync<T>(Json))!;
-    public async Task<T> Upload<T>(string url, byte[] data, string name) => (await (await Send(HttpMethod.Post, url, () => new MultipartFormDataContent { { new ByteArrayContent(data), "file", name } })).Content.ReadFromJsonAsync<T>(Json))!;
-    public Task Upload(string url, byte[] data, string name) => Send(HttpMethod.Post, url, () => new MultipartFormDataContent { { new ByteArrayContent(data), "file", name } });
+    }, 300)).Content.ReadFromJsonAsync<T>(Json))!;
+    public async Task<T> Upload<T>(string url, byte[] data, string name, int seconds = 300) => (await (await Send(HttpMethod.Post, url, () => new MultipartFormDataContent { { new ByteArrayContent(data), "file", name } }, seconds)).Content.ReadFromJsonAsync<T>(Json))!;
+    public Task Upload(string url, byte[] data, string name) => Send(HttpMethod.Post, url, () => new MultipartFormDataContent { { new ByteArrayContent(data), "file", name } }, 60);
 
     /// <summary>Đăng nhập, đăng ký, cài đặt, đổi mật khẩu đều trả về phiên mới.</summary>
-    public async Task SignIn(string path, object body) => Set(await Post<AuthResponse>("auth/" + path, body));
-    public async Task SignOut() { try { await Post("auth/logout", new RefreshRequest()); } finally { Set(null); } }
+    public async Task SignIn(string path, object body) => await Set(await Post<AuthResponse>("auth/" + path, body));
+    public async Task SignOut() { try { await Post("auth/logout", new RefreshRequest()); } finally { await Set(null); } }
     public async Task Reload() { User = await Get<MeDto>("me"); Changed?.Invoke(); }
 }
 

@@ -59,6 +59,10 @@ public static class Endpoints
         users.MapPost("/{id:guid}/roles/remove", async (Guid id, AssignRoleRequest r, AuthService s) => { await s.AssignRole(id, r, true); return Results.NoContent(); });
         users.MapPost("/{id:guid}/reset-password", (Guid id, AuthService s) => s.ResetPassword(id));
 
+        var backups = api.MapGroup("/backups").WithTags("Sao lưu");
+        backups.MapGet("", async (Access a, BackupService s) => { await a.RequireAdmin(); return s.Status(); });
+        backups.MapPost("", async (Access a, BackupService s, CancellationToken ct) => { await a.RequireAdmin(); await s.Run(ct); return s.Status(); });
+
         var markets = api.MapGroup("/markets").WithTags("Chợ");
         markets.MapGet("", (MarketService s) => s.List());
         markets.MapPost("", (SaveMarketRequest r, MarketService s) => s.Save(null, r));
@@ -87,6 +91,7 @@ public static class Endpoints
         // Khoảng thời gian theo UTC; máy khách tự tính "hôm nay" theo giờ của mình.
         till.MapGet("/sales", (Guid id, DateTimeOffset? from, DateTimeOffset? to, int? page, int? size, SaleService s) => s.List(id, from, to, page ?? 1, size ?? 50));
         till.MapPost("/sales/{saleId:guid}/cancel", (Guid id, Guid saleId, SaleService s) => s.Cancel(id, saleId));
+        stalls.MapGet("/report", (Guid id, DateOnly from, DateOnly to, int? offset, ReportService s) => s.Get(id, from, to, offset ?? 420)).WithTags("Báo cáo");
         till.MapGet("/payment-qr", (Guid id, decimal amount, SaleService s) => s.Qr(id, amount));
         till.MapPost("/recognize", async (Guid id, IFormFile file, RecognitionService s, CancellationToken ct) => await s.Recognize(id, await Bytes(file, ct), ct))
             .DisableAntiforgery().WithMetadata(new RequestSizeLimitAttribute(5 * 1024 * 1024));

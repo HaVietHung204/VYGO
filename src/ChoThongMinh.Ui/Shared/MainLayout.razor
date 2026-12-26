@@ -4,6 +4,7 @@
 @inject Toasts Toast
 @inject NavigationManager Nav
 @inject Cart Cart
+@inject Outbox Outbox
 @if (!Kiosk)
 {
 <header class="top">
@@ -28,7 +29,8 @@
         Api.Changed += Redraw; Toast.Changed += Redraw; Cart.Changed += Redraw;
         await Cart.Load();
         await Api.Start();
-        if (Api.User is null)
+        if (Api.User is not null) _ = Outbox.Flush(); // hóa đơn còn kẹt từ lần trước
+        else
             try { if ((await Api.Get<SetupStatusDto>("auth/setup")).NeedsSetup) Nav.NavigateTo("cai-dat"); }
             catch (ApiException e) { Toast.Show(e.Message, true); }
     }

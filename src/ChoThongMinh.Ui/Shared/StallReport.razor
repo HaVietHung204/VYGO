@@ -1,0 +1,55 @@
+@inherits PageBase
+<div class="chips" role="group" aria-label="Khoảng thời gian">@foreach (var (k, t) in new[] { ("ngay", "Hôm nay"), ("tuan", "7 ngày"), ("30", "30 ngày"), ("thang", "Tháng này") }) { <button class="@(_range == k ? "on" : "")" @onclick="() => Choose(k)">@t</button> }
+    <label class="when">Từ <input type="date" @bind="_from" @bind:after="Custom" /></label><label class="when">đến <input type="date" @bind="_to" @bind:after="Custom" /></label></div>
+@if (_r is { } r)
+{
+    <div class="stats">
+        <div><small>Doanh thu</small><b>@Texts.Money(r.Revenue)</b><small>@Compare(r)</small></div>
+        <div><small>Lãi gộp</small><b>@Texts.Money(r.Profit)</b><small>@(r.NoCostRevenue > 0 ? $"Chưa tính {Texts.Money(r.NoCostRevenue)} tiền hàng thiếu giá vốn" : "Tiền bán trừ giá vốn")</small></div>
+        <div><small>Hóa đơn</small><b>@Texts.Number(r.Bills)</b><small>@(r.Bills > 0 ? $"Trung bình {Texts.Money(Math.Round(r.Revenue / r.Bills))}" : "Chưa có")</small></div>
+        <div><small>Tiền mặt</small><b>@Texts.Money(r.Cash)</b><small>Chuyển khoản @Texts.Money(r.Transfer)</small></div>
+    </div>
+    @if (r.Cancelled > 0 || r.Mismatches > 0) { <p class="note">@(r.Cancelled > 0 ? $"{r.Cancelled} hóa đơn đã hủy. " : "")@(r.Mismatches > 0 ? $"{r.Mismatches} lần camera thấy món khác với món đã bán, xem ở thẻ Đã bán trên màn hình cân." : "")</p> }
+    @if (r.Days.Count > 1 && r.Revenue > 0)
+    {
+        var max = Top(r.Days.Max(d => d.Revenue)); var best = r.Days.MaxBy(d => d.Revenue)!; var every = (int)Math.Ceiling(r.Days.Count / 7.0);
+        <h2>Doanh thu từng ngày</h2>
+        <div class="chart" role="img" aria-label="@($"Doanh thu từng ngày, cao nhất ngày {best.Day:dd/MM} là {Texts.Money(best.Revenue)}. Số liệu đầy đủ ở bảng bên dưới.")">
+            <div class="axis"><span>@Short(max)</span><span>@Short(max / 2)</span><span>0</span></div>
+            <div class="bars">@foreach (var (d, i) in r.Days.Select((d, i) => (d, i)))
+            {
+                <div class="bar @(i > r.Days.Count / 2 ? "end" : "")" @key="d.Day"><i style="height:@((d.Revenue / max * 100).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))%"></i>
+                    <span class="tip"><b>@Texts.Money(d.Revenue)</b>@d.Day.ToString("dd/MM"), @d.Bills hóa đơn</span>@if (i % every == 0) { <small>@d.Day.ToString("dd/MM")</small> }</div>
+            }</div>
+        </div>
+        <details><summary>Xem dạng bảng</summary><div class="scroll"><table><thead><tr><th>Ngày</th><th>Hóa đơn</th><th>Doanh thu</th></tr></thead><tbody>@foreach (var d in r.Days) { <tr><td>@d.Day.ToString("dd/MM/yyyy")</td><td>@d.Bills</td><td>@Texts.Money(d.Revenue)</td></tr> }</tbody></table></div></details>
+    }
+    <h2>Món bán được</h2>
+    @if (r.Products.Count == 0) { <p class="empty">Chưa bán món nào trong thời gian này.</p> }
+    else { <div class="scroll"><table><thead><tr><th>Món</th><th>Đã bán</th><th>Doanh thu</th><th>Lãi gộp</th></tr></thead><tbody>@foreach (var p in r.Products) { <tr><td>@p.Name</td><td>@Texts.Number(p.Quantity) @p.Unit.Name()</td><td>@Texts.Money(p.Revenue)</td><td>@(p.Profit is { } x ? Texts.Money(x) : "Thiếu giá vốn")</td></tr> }</tbody></table></div> }
+    <h2>Hàng bỏ</h2>
+    @if (r.Waste.Count == 0) { <p class="empty">Chưa ghi hàng hỏng nào. Ghi ở phần Tồn kho của từng món.</p> }
+    else { <div class="scroll"><table><thead><tr><th>Món</th><th>Số lượng</th><th>Tiền vốn mất</th></tr></thead><tbody>@foreach (var p in r.Waste) { <tr><td>@p.Name</td><td>@Texts.Number(p.Quantity) @p.Unit.Name()</td><td>@(p.Cost is { } x ? Texts.Money(x) : "Thiếu giá vốn")</td></tr> }</tbody></table></div> }
+}
+@code {
+    [Parameter] public Guid Id { get; set; }
+    string _range = "tuan"; DateOnly _from, _to; ReportDto? _r; int _n;
+    protected override Task OnInitializedAsync() => Choose("tuan");
+    Task Choose(string k)
+    {
+        _range = k; _to = DateOnly.FromDateTime(DateTime.Today); _from = k switch { "ngay" => _to, "tuan" => _to.AddDays(-6), "30" => _to.AddDays(-29), _ => new(_to.Year, _to.Month, 1) };
+        return Load();
+    }
+    Task Custom() { _range = ""; return Load(); }
+    async Task Load()
+    {
+        // Bấm đổi khoảng liên tục thì chỉ nhận kết quả cuối cùng.
+        var n = ++_n;
+        try { var r = await Api.Get<ReportDto>($"stalls/{Id}/report?from={_from:yyyy-MM-dd}&to={_to:yyyy-MM-dd}&offset={(int)DateTimeOffset.Now.Offset.TotalMinutes}"); if (n == _n) _r = r; }
+        catch (ApiException e) { Toast.Show(e.Message, true); }
+    }
+    static string Compare(ReportDto r) => r.PreviousRevenue <= 0 ? "Kỳ trước chưa có doanh thu" : r.Revenue == r.PreviousRevenue ? "Bằng kỳ trước" : $"{(r.Revenue > r.PreviousRevenue ? "Tăng" : "Giảm")} {Math.Abs(Math.Round((r.Revenue - r.PreviousRevenue) / r.PreviousRevenue * 100))}% so với kỳ trước";
+    /// <summary>Đỉnh trục là số tròn: 1, 2, 4, 5 hoặc 10 nhân lũy thừa của 10.</summary>
+    static decimal Top(decimal v) { var p = 1m; while (p * 10 <= v) p *= 10; foreach (var m in new[] { 1, 2, 4, 5 }) if (v <= p * m) return p * m; return p * 10; }
+    static string Short(decimal v) => v >= 1_000_000 ? Texts.Number(v / 1_000_000) + " tr" : v >= 1000 ? Texts.Number(v / 1000) + " k" : Texts.Number(v);
+}

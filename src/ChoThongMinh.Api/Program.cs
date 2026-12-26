@@ -17,6 +17,14 @@ Directory.CreateDirectory(filesDir);
 
 var conn = cfg.GetConnectionString("Main");
 if (string.IsNullOrEmpty(conn)) throw new InvalidOperationException("Thiếu ConnectionStrings:Main. Xem README.md.");
+var backup = new BackupOptions(conn, Path.GetFullPath(cfg["Backup:Folder"] is { Length: > 0 } bf ? bf : "backups", dataDir), filesDir, cfg.GetValue("Backup:Enabled", true), cfg.GetValue("Backup:Keep", 14), cfg["Backup:ToolsDir"]);
+// Khôi phục rồi thoát: dotnet run --project src/ChoThongMinh.Api -- --restore đường-dẫn.zip
+if (cfg["restore"] is { Length: > 0 } zip)
+{
+    try { await new BackupService(backup, LoggerFactory.Create(l => l.AddConsole()).CreateLogger<BackupService>()).Restore(zip, default); Console.WriteLine("Đã khôi phục xong. Chạy lại chương trình như bình thường."); return 0; }
+    catch (Exception e) when (e is IOException or InvalidDataException or MySql.Data.MySqlClient.MySqlException) { Console.Error.WriteLine("Không khôi phục được: " + e.Message); return 1; }
+}
+builder.Services.AddSingleton(backup).AddSingleton<BackupService>().AddHostedService(s => s.GetRequiredService<BackupService>());
 builder.Services.AddDbContext<AppDb>(o => o.UseMySQL(conn));
 
 var jwt = new JwtIssuer(cfg, dataDir);
@@ -25,7 +33,7 @@ builder.Services.AddSingleton<IFileStore>(new DiskFileStore(filesDir));
 builder.Services.AddScoped<CurrentUser>().AddScoped<Access>().AddScoped<SampleData>().AddScoped<AuthService>().AddScoped<MarketService>()
     .AddScoped<StallService>().AddScoped<CatalogService>().AddScoped<ProductService>().AddScoped<StockService>()
     .AddScoped<SaleService>().AddScoped<RecognitionService>().AddScoped<DishService>().AddScoped<AssistantService>()
-    .AddScoped<OrderService>().AddScoped<SpeechService>();
+    .AddScoped<OrderService>().AddScoped<SpeechService>().AddScoped<ReportService>();
 var aiModel = cfg["Ai:Model"] ?? "gemma4:12b";
 builder.Services.AddHttpClient("ollama", c => { c.BaseAddress = new Uri((cfg["Ai:OllamaUrl"] ?? "http://localhost:11434").TrimEnd('/') + "/"); c.Timeout = TimeSpan.FromSeconds(cfg.GetValue("Ai:TimeoutSeconds", 90)); });
 builder.Services.AddScoped<IAssistantModel>(s => new OllamaModel(s.GetRequiredService<IHttpClientFactory>().CreateClient("ollama"), aiModel, s.GetRequiredService<ILogger<OllamaModel>>()));
@@ -85,5 +93,6 @@ app.MapApi();
 app.MapStaticAssets();
 app.MapFallbackToFile("index.html");
 app.Run();
+return 0;
 
 public partial class Program;

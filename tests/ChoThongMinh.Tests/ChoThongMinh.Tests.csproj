@@ -9,6 +9,7 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
     <ProjectReference Include="..\..\src\ChoThongMinh.Api\ChoThongMinh.Api.csproj" />
     <ProjectReference Include="..\..\src\ChoThongMinh.ScaleAgent\ChoThongMinh.ScaleAgent.csproj" />
+    <ProjectReference Include="..\..\src\ChoThongMinh.Ui\ChoThongMinh.Ui.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

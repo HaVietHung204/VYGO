@@ -6,6 +6,7 @@
     <meta name="theme-color" content="#1f4fa3" />
     <title>Chợ thông minh</title>
     <base href="/" />
+    <script>performance.setResourceTimingBufferSize(2000)</script>
     <link rel="stylesheet" href="_content/ChoThongMinh.Ui/app.css" />
     <link rel="icon" href="icon-192.png" />
     <link rel="manifest" href="manifest.webmanifest" />
@@ -14,5 +15,13 @@
     <div id="app"><p class="loading">Đang mở chợ…</p></div>
     <div id="blazor-error-ui">Trang gặp lỗi. <a href="." class="reload">Tải lại</a></div>
     <script src="_framework/blazor.webassembly.js"></script>
+    <script>
+        // Chỉ chạy ở localhost hoặc HTTPS. Đợi trang tải xong mới báo danh sách tệp.
+        if ("serviceWorker" in navigator) navigator.serviceWorker.register("service-worker.js").then(() => navigator.serviceWorker.ready).then(r => {
+            const tell = () => document.querySelector("main") ? setTimeout(() => r.active.postMessage([location.origin + "/", ...performance.getEntriesByType("resource").map(x => x.name),
+                ...["voice", "camera", "mic", "print"].map(x => `${location.origin}/_content/ChoThongMinh.Ui/${x}.js`)]), 3000) : setTimeout(tell, 500);
+            tell();
+        }).catch(() => { });
+    </script>
 </body>
 </html>

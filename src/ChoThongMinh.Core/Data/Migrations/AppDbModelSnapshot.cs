@@ -509,6 +509,10 @@ namespace ChoThongMinh.Core.Data.Migrations
                     b.Property<int>("Unit")
                         .HasColumnType("int");
 
+                    b.Property<decimal?>("UnitCost")
+                        .HasPrecision(14, 3)
+                        .HasColumnType("decimal(14,3)");
+
                     b.Property<decimal>("UnitPrice")
                         .HasPrecision(14, 3)
                         .HasColumnType("decimal(14,3)");

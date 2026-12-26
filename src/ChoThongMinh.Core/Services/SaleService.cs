@@ -1,8 +1,6 @@
-using System.Text;
 using ChoThongMinh.Contracts;
 using ChoThongMinh.Core.Data;
 using Microsoft.EntityFrameworkCore;
-using QRCoder;
 
 namespace ChoThongMinh.Core.Services;
 
@@ -20,15 +18,17 @@ public class SaleService(AppDb db, Access access, StockService stock)
         if (r.Items.Any(i => i.Quantity != Math.Round(i.Quantity, 3))) throw AppException.Invalid("bad_quantity", "Số lượng tối đa 3 số lẻ.");
         var ids = r.Items.Select(i => i.ProductId).Distinct().ToList();
 
+        // Gửi trễ nghĩa là hàng đã giao, tiền đã thu: phải ghi được dù món vừa ngừng bán hay đơn vừa bị hủy.
+        var late = r.SecondsAgo > 0;
         await using var tx = await db.Database.BeginTransactionAsync();
         await Lock(stallId, ids);
         if (await db.Sales.AsNoTracking().FirstOrDefaultAsync(s => s.RequestId == r.RequestId) is { } done)
             return done.StallId == stallId ? await Get(done.Id) : throw AppException.Conflict("request_reused", "Mã yêu cầu đã dùng ở quầy khác.");
-        var products = await db.StallProducts.AsNoTracking().Where(p => p.StallId == stallId && p.IsActive && ids.Contains(p.Id)).ToDictionaryAsync(p => p.Id);
+        var products = await db.StallProducts.AsNoTracking().Where(p => p.StallId == stallId && (p.IsActive || late) && ids.Contains(p.Id)).ToDictionaryAsync(p => p.Id);
         if (products.Count != ids.Count) throw AppException.NotFound("một món trong hóa đơn");
         var sale = new Sale
         {
-            StallId = stallId, MarketId = products.Values.First().MarketId, RequestId = r.RequestId, Payment = r.Payment, CreatedById = access.UserId,
+            CreatedAt = DateTime.UtcNow.AddSeconds(-r.SecondsAgo), StallId = stallId, MarketId = products.Values.First().MarketId, RequestId = r.RequestId, Payment = r.Payment, CreatedById = access.UserId,
             Number = (await db.Sales.Where(s => s.StallId == stallId).MaxAsync(s => (int?)s.Number) ?? 0) + 1
         };
         db.Sales.Add(sale);
@@ -42,17 +42,21 @@ public class SaleService(AppDb db, Access access, StockService stock)
             // Hàng đã nằm trên cân thì vẫn bán được dù sổ kho ghi thiếu; chỉ trừ tới 0.
             var take = p.StockMode == StockMode.Quantity ? Math.Min(i.Quantity, left[p.Id]) : 0;
             if (take > 0) { await stock.Apply(p.Id, new() { Type = StockMovementType.Sale, Quantity = take, Note = $"Hóa đơn {sale.Number}" }); left[p.Id] -= take; }
-            sale.Items.Add(new() { SaleId = sale.Id, StallProductId = p.Id, Position = sale.Items.Count, Name = p.Name, Unit = p.Unit, Quantity = i.Quantity, UnitPrice = i.UnitPrice, Amount = SaleMath.Amount(i.Quantity, i.UnitPrice), StockTaken = take, SeenAs = i.SeenProductId is { } sid && sid != p.Id ? seenNames.GetValueOrDefault(sid) : null });
+            sale.Items.Add(new() { SaleId = sale.Id, StallProductId = p.Id, Position = sale.Items.Count, Name = p.Name, Unit = p.Unit, Quantity = i.Quantity, UnitPrice = i.UnitPrice, Amount = SaleMath.Amount(i.Quantity, i.UnitPrice), StockTaken = take, UnitCost = p.CostPrice, SeenAs = i.SeenProductId is { } sid && sid != p.Id ? seenNames.GetValueOrDefault(sid) : null });
         }
         sale.Total = sale.Items.Sum(i => i.Amount);
         if (r.OrderPartId is { } partId)
         {
             var part = await db.OrderParts.FirstOrDefaultAsync(p => p.Id == partId && p.StallId == stallId) ?? throw AppException.NotFound("đơn hàng");
-            if (part.Status is not (OrderPartStatus.New or OrderPartStatus.Packed)) throw AppException.Conflict("order_closed", "Đơn này đã xong hoặc khách đã hủy.");
-            // Khách xem đơn thấy đúng những gì đã bán.
-            await db.OrderItems.Where(i => i.OrderPartId == partId && i.Packed).ExecuteDeleteAsync();
-            db.OrderItems.AddRange(sale.Items.Select(i => new OrderItem { OrderPartId = partId, StallProductId = i.StallProductId, Packed = true, Position = i.Position, Name = i.Name, Unit = i.Unit, Quantity = i.Quantity, UnitPrice = i.UnitPrice, Amount = i.Amount }));
-            part.Status = OrderPartStatus.Paid; part.Total = sale.Total; part.SaleId = sale.Id;
+            var open = part.Status is OrderPartStatus.New or OrderPartStatus.Packed;
+            if (!open && !late) throw AppException.Conflict("order_closed", "Đơn này đã xong hoặc khách đã hủy.");
+            if (open)
+            {
+                // Khách xem đơn thấy đúng những gì đã bán.
+                await db.OrderItems.Where(i => i.OrderPartId == partId && i.Packed).ExecuteDeleteAsync();
+                db.OrderItems.AddRange(sale.Items.Select(i => new OrderItem { OrderPartId = partId, StallProductId = i.StallProductId, Packed = true, Position = i.Position, Name = i.Name, Unit = i.Unit, Quantity = i.Quantity, UnitPrice = i.UnitPrice, Amount = i.Amount }));
+                part.Status = OrderPartStatus.Paid; part.Total = sale.Total; part.SaleId = sale.Id;
+            }
         }
         await db.SaveChangesAsync();
         await tx.CommitAsync();
@@ -105,14 +109,7 @@ public class SaleService(AppDb db, Access access, StockService stock)
 
     public PaymentQrDto BuildQr(Stall s, decimal amount, string prefix)
     {
-        if (s.BankAccount == "" || VietQr.Bank(s.BankCode) is not { } bank) throw AppException.Conflict("no_bank", "Quầy chưa có tài khoản nhận tiền đúng. Chủ quầy vào Thông tin quầy để nhập.");
-        var note = prefix + "QUAY " + new string(Texts.Searchable(s.Code).ToUpperInvariant().Where(char.IsAsciiLetterOrDigit).ToArray());
-        if (note.Length > 25) note = note[..25]; // giới hạn của nhiều ngân hàng
-        var payload = VietQr.Payload(bank.Bin, s.BankAccount, amount, note);
-        using var data = QRCodeGenerator.GenerateQrCode(payload, QRCodeGenerator.ECCLevel.M);
-        var m = data.ModuleMatrix; var path = new StringBuilder();
-        for (var y = 0; y < m.Count; y++) for (var x = 0; x < m.Count; x++) if (m[y][x]) path.Append($"M{x} {y}h1v1h-1z");
-        var svg = $"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {m.Count} {m.Count}\" shape-rendering=\"crispEdges\" role=\"img\" aria-label=\"Mã QR chuyển khoản\"><rect width=\"100%\" height=\"100%\" fill=\"#fff\"/><path d=\"{path}\"/></svg>";
-        return new(payload, svg, bank.Name, s.BankAccount, s.BankAccountName, amount, note);
+        return VietQr.Create(s.BankCode, s.BankAccount, s.BankAccountName, s.Code, amount, prefix)
+            ?? throw AppException.Conflict("no_bank", "Quầy chưa có tài khoản nhận tiền đúng. Chủ quầy vào Thông tin quầy để nhập.");
     }
 }

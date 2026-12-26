@@ -59,3 +59,12 @@ main.kiosk{max-width:none;padding:0}
 .part{border:1px solid var(--line);border-radius:10px;padding:12px 16px;margin:12px 0}.part h2{margin:0}.part.on{border:2px solid var(--blue)}.part p{margin:4px 0}.ps-New{color:var(--warn)}.ps-Packed{color:var(--blue)}.ps-Paid{color:var(--ok)}.ps-Rejected,.ps-Cancelled{color:var(--red)}
 .tabs button{padding:6px 11px}@media(max-width:700px){nav a{padding:12px 7px;font-size:15px}}
 button.slim{min-height:44px;padding:4px 12px;font-size:15px}.wrong{border:2px solid #ffc97a;border-radius:8px;padding:10px 12px}.wrong p{margin:0 0 8px}.wrong button{flex:1 1 130px}.seen{display:block;color:var(--red);font-weight:600}
+.off{margin:0;padding:8px 12px;border:1px solid #ffc97a;border-radius:8px;color:#ffc97a;font-weight:600}
+/* Báo cáo */
+.when{display:flex;align-items:center;gap:6px;margin:0;font-weight:400}.when input{width:auto;min-height:44px;margin:0;padding:6px 10px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:16px 0}.stats div{border:1px solid var(--line);border-radius:10px;padding:14px 16px;display:grid;gap:2px;align-content:start}.stats b{font-size:26px;line-height:1.2}
+.chart{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;height:220px;margin:12px 0 34px}.axis{display:flex;flex-direction:column;justify-content:space-between;text-align:end;font-size:13px;margin-block:-9px}
+.bars{display:flex;gap:2px;align-items:stretch;background:linear-gradient(var(--line),var(--line)) 0 0/100% 1px no-repeat,linear-gradient(var(--line),var(--line)) 0 50%/100% 1px no-repeat;border-bottom:1px solid var(--ink)}
+.bar{flex:1;position:relative;display:flex;align-items:flex-end;justify-content:center}.bar i{width:100%;max-width:24px;background:light-dark(#1f4fa3,#5b8def);border-radius:4px 4px 0 0}.bar:hover{background:var(--soft)}.bar:hover i{background:var(--ink)}
+.bar small{position:absolute;top:calc(100% + 6px);left:50%;transform:translateX(-50%);white-space:nowrap}.tip{display:none;position:absolute;bottom:100%;left:0;z-index:2;background:var(--ink);color:var(--bg);padding:6px 10px;border-radius:6px;font-size:14px;white-space:nowrap;pointer-events:none}.tip b{display:block}.bar.end .tip{left:auto;right:0}.bar:hover .tip{display:block}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{padding:10px 12px 10px 0;border-bottom:1px solid var(--line);text-align:end;white-space:nowrap}th:first-child,td:first-child{text-align:start;white-space:normal}

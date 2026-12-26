@@ -33,7 +33,7 @@ public class AppFixture : WebApplicationFactory<Program>, IAsyncLifetime
 
     protected override void ConfigureWebHost(IWebHostBuilder b)
     {
-        b.UseSetting("ConnectionStrings:Main", $"{TestServer};Database={_db}").UseSetting("DataDir", _dir).UseSetting("RateLimit:AuthPerMinute", "100000");
+        b.UseSetting("ConnectionStrings:Main", $"{TestServer};Database={_db}").UseSetting("DataDir", _dir).UseSetting("RateLimit:AuthPerMinute", "100000").UseSetting("Backup:Enabled", "false");
         b.UseEnvironment("Testing");
         b.ConfigureServices(s => s.AddSingleton<IStartupFilter, RemoteIp>().AddSingleton<ChoThongMinh.Core.Services.IImageEmbedder, FakeEmbedder>().AddSingleton<ChoThongMinh.Core.Services.IAssistantModel>(Ai).AddSingleton<ChoThongMinh.Core.Services.ISpeechModel>(Speech));
     }
@@ -52,7 +52,8 @@ public class AppFixture : WebApplicationFactory<Program>, IAsyncLifetime
         CategoryId = (await Admin.Get<List<CategoryDto>>("catalog/categories"))[0].Id;
     }
 
-    static void Exec(string sql) { using var c = new MySqlConnection(TestServer); c.Open(); new MySqlCommand(sql, c).ExecuteNonQuery(); }
+    public static string Conn(string db) => $"{TestServer};Database={db}";
+    public static void Exec(string sql) { using var c = new MySqlConnection(TestServer); c.Open(); new MySqlCommand(sql, c).ExecuteNonQuery(); }
     async Task IAsyncLifetime.DisposeAsync() { await base.DisposeAsync(); Exec("drop database " + _db); Directory.Delete(_dir, true); }
 
     public async Task<Session> NewUser(string name = "Người dùng") => await SignUp(name, "09" + Interlocked.Increment(ref _phone));

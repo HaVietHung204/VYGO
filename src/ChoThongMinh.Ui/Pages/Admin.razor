@@ -27,6 +27,18 @@
             <label class="check"><InputCheckbox @bind-Value="_m.IsActive" /> Đang hoạt động</label>
             <button class="main" disabled="@Busy">Lưu chợ</button></EditForm>
     }
+    else if (_tab == "sao-luu")
+    {
+        @if (_backup is { } b)
+        {
+            <p>@(b.Enabled ? "Mỗi ngày tự sao lưu một lần khi chương trình đang chạy." : "Tự sao lưu đang tắt trong cấu hình.") Tệp nằm ở <b>@b.Folder</b>.</p>
+            <p class="note">Hỏng ổ cứng thì mất cả bản sao trên cùng ổ. Hãy chép ra ổ khác, hoặc đặt Backup:Folder là thư mục trên ổ khác. Tệp có thông tin khách và doanh thu, đừng gửi cho người ngoài.</p>
+            @if (b.LastError is not null) { <p class="note seen">Lần gần nhất bị lỗi: @b.LastError</p> }
+            <button class="main" @onclick="BackupNow" disabled="@Busy">@(Busy ? "Đang sao lưu…" : "Sao lưu ngay")</button>
+            @if (b.Files.Count == 0) { <p class="empty">Chưa có bản sao lưu nào.</p> }
+            <ul class="log">@foreach (var f in b.Files) { <li><b>@f.At.ToLocalTime().ToString("HH:mm dd/MM/yyyy")</b><span>@f.Name</span><span>@Texts.Number(Math.Round(f.Bytes / 1048576m, 1)) MB</span></li> }</ul>
+        }
+    }
     else if (_tab == "nguoi-dung")
     {
         <form class="search" @onsubmit="LoadUsers" @onsubmit:preventDefault><input type="search" placeholder="Tên hoặc số điện thoại" aria-label="Tìm người dùng" @bind="_q" /><button>Tìm</button></form>
@@ -60,7 +72,7 @@ else { <h1>Quản trị</h1><p>Bạn không có quyền vào trang này.</p> }
     string _tab = "quay", _q = ""; string? _temp; Guid _market; Guid? _mid, _sel, _cid; int _total;
     List<MarketDto> _markets = []; List<StallDto> _stalls = []; IReadOnlyList<UserDto> _users = []; List<CategoryDto> _cats = []; IReadOnlyList<CatalogProductDto> _products = [];
     SaveMarketRequest _m = new(); AssignRoleRequest _role = new() { Role = Role.MarketManager }; SaveCatalogProductRequest _c = new();
-    IEnumerable<(string, string)> Tabs => Api.IsAdmin ? [("quay", "Quầy"), ("cho", "Chợ"), ("nguoi-dung", "Người dùng"), ("danh-muc", "Danh mục chuẩn")] : [("quay", "Quầy")];
+    IEnumerable<(string, string)> Tabs => Api.IsAdmin ? [("quay", "Quầy"), ("cho", "Chợ"), ("nguoi-dung", "Người dùng"), ("danh-muc", "Danh mục chuẩn"), ("sao-luu", "Sao lưu")] : [("quay", "Quầy")];
     bool Managed(MarketDto m) => Api.IsAdmin || Api.User!.Roles.Any(r => r.Role == Role.MarketManager && r.MarketId == m.Id);
 
     protected override async Task OnInitializedAsync()
@@ -70,16 +82,24 @@ else { <h1>Quản trị</h1><p>Bạn không có quyền vào trang này.</p> }
         await Open("quay");
     }
     async Task LoadMarkets() => _markets = await Api.Get<List<MarketDto>>("markets");
-    Task Open(string t) => Run(async () =>
+    async Task Open(string t)
     {
-        if (t != _tab) { _q = ""; _temp = null; }
-        _tab = t;
-        if (t == "quay" && _market != default) _stalls = (await Api.Get<List<StallDto>>($"markets/{_market}/stalls")).OrderBy(s => s.Status).ToList();
-        if (t == "nguoi-dung") await Users();
-        if (t == "danh-muc") { _cats = await Api.Get<List<CategoryDto>>("catalog/categories"); await Catalog(); }
-    });
+        // Bấm thẻ khi trang còn đang tải thì đợi, đừng bỏ qua lần bấm.
+        while (Busy) await Task.Delay(50);
+        await Run(async () =>
+        {
+            if (t != _tab) { _q = ""; _temp = null; }
+            _tab = t;
+            if (t == "quay" && _market != default) _stalls = (await Api.Get<List<StallDto>>($"markets/{_market}/stalls")).OrderBy(s => s.Status).ToList();
+            if (t == "nguoi-dung") await Users();
+            if (t == "sao-luu") _backup = await Api.Get<BackupStatusDto>("backups");
+            if (t == "danh-muc") { _cats = await Api.Get<List<CategoryDto>>("catalog/categories"); await Catalog(); }
+        });
+    }
     Task Status(StallDto s, StallStatus st) => Run(async () => { await Api.Put($"stalls/{s.Id}/status", new SetStallStatusRequest { Status = st }); _stalls = await Api.Get<List<StallDto>>($"markets/{_market}/stalls"); }, st.Name());
     Task SaveMarket() => Run(async () => { if (_mid is null) await Api.Post("markets", _m); else await Api.Put($"markets/{_mid}", _m); _mid = null; _m = new(); await LoadMarkets(); if (_market == default) _market = _markets[0].Id; }, "Đã lưu chợ");
+    BackupStatusDto? _backup;
+    Task BackupNow() => Run(async () => _backup = await Api.Post<BackupStatusDto>("backups", new { }, 300), "Đã sao lưu");
     async Task Users() => _users = (await Api.Get<Page<UserDto>>($"users?q={Uri.EscapeDataString(_q)}")).Items;
     Task LoadUsers() => Run(Users);
     Task Lock(UserDto u) => Run(async () => { await Api.Put($"users/{u.Id}/active", new SetActiveRequest { IsActive = !u.IsActive }); await Users(); });

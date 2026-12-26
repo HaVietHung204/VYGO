@@ -70,6 +70,7 @@
             }
         }
     }
+    else if (_tab == "bao-cao") { <StallReport Id="Id" /> }
     else if (_tab == "thong-tin") { <StallForm Model="_info" OnSave="SaveInfo" /> }
     else
     {
@@ -86,7 +87,7 @@
     StockMovementRequest _mv = new(); List<StockMovementDto> _moves = []; List<PriceHistoryDto> _prices = [];
     SaveStallRequest _info = new(); List<StallMemberDto> _members = []; string _phone = "";
     bool Owner => Api.User?.Roles.Any(r => r.Role == Role.StallOwner && r.StallId == Id) == true;
-    IEnumerable<(string, string)> Tabs => Owner ? [("hang", "Hàng hôm nay"), ("thong-tin", "Thông tin quầy"), ("nhan-vien", "Nhân viên")] : [("hang", "Hàng hôm nay"), ("nhan-vien", "Nhân viên")];
+    IEnumerable<(string, string)> Tabs => Owner ? [("hang", "Hàng hôm nay"), ("bao-cao", "Báo cáo"), ("thong-tin", "Thông tin quầy"), ("nhan-vien", "Nhân viên")] : [("hang", "Hàng hôm nay"), ("nhan-vien", "Nhân viên")];
 
     protected override Task OnInitializedAsync() => NeedLogin() ? Task.CompletedTask : Run(async () =>
     {

@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text;
+using QRCoder;
 
 namespace ChoThongMinh.Contracts;
 
@@ -8,6 +9,8 @@ public class CreateSaleRequest
 {
     /// <summary>Mã do máy khách sinh. Gửi lại cùng mã thì không tạo hóa đơn thứ hai.</summary>
     public Guid RequestId { get; set; } = Guid.CreateVersion7();
+    /// <summary>Hóa đơn đã bán cách đây bao nhiêu giây, khi gửi trễ vì mất mạng. Dùng khoảng cách chứ không dùng giờ, để đồng hồ cân chạy sai cũng không ảnh hưởng.</summary>
+    [Range(0, 60 * 60 * 24 * 60)] public int SecondsAgo { get; set; }
     /// <summary>Phần đơn đặt trước mà hóa đơn này giao. Lưu hóa đơn xong thì phần đơn thành đã trả tiền.</summary>
     public Guid? OrderPartId { get; set; }
     [EnumDataType(typeof(PaymentMethod))] public PaymentMethod Payment { get; set; } = PaymentMethod.Cash;
@@ -61,6 +64,19 @@ public static class VietQr
         var s = F("00", "01") + F("01", "12") + F("38", F("00", "A000000727") + F("01", F("00", bin) + F("01", account)) + F("02", "QRIBFTTA"))
             + F("53", "704") + F("54", decimal.Truncate(amount).ToString("0")) + F("58", "VN") + F("62", F("08", note)) + "6304";
         return s + Crc(s).ToString("X4");
+    }
+    /// <summary>Mã QR đầy đủ, tạo được cả khi mất mạng. null khi quầy chưa có tài khoản đúng.</summary>
+    public static PaymentQrDto? Create(string bankCode, string account, string accountName, string stallCode, decimal amount, string prefix = "")
+    {
+        if (account == "" || Bank(bankCode) is not { } bank) return null;
+        var note = prefix + "QUAY " + new string(Texts.Searchable(stallCode).ToUpperInvariant().Where(char.IsAsciiLetterOrDigit).ToArray());
+        if (note.Length > 25) note = note[..25]; // giới hạn của nhiều ngân hàng
+        var payload = Payload(bank.Bin, account, amount, note);
+        using var data = QRCodeGenerator.GenerateQrCode(payload, QRCodeGenerator.ECCLevel.M);
+        var m = data.ModuleMatrix; var path = new StringBuilder();
+        for (var y = 0; y < m.Count; y++) for (var x = 0; x < m.Count; x++) if (m[y][x]) path.Append($"M{x} {y}h1v1h-1z");
+        var svg = $"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {m.Count} {m.Count}\" shape-rendering=\"crispEdges\" role=\"img\" aria-label=\"Mã QR chuyển khoản\"><rect width=\"100%\" height=\"100%\" fill=\"#fff\"/><path d=\"{path}\"/></svg>";
+        return new(payload, svg, bank.Name, account, accountName, amount, note);
     }
     public static ushort Crc(string s)
     {
