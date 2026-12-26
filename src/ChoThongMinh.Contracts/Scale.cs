@@ -68,5 +68,5 @@ public static class VietQr
 // ---- Trợ lý AI: hiểu câu nói và ảnh ----
 /// <summary>Bữa ăn AI đề xuất. Giá và tổng tiền do máy chủ tính theo giá thật, không lấy từ AI.</summary>
 public record AssistantReplyDto(string Message, int People, decimal? Budget, IReadOnlyList<string> Avoid, IReadOnlyList<string> Seen, IReadOnlyList<DishDto> Dishes, decimal? Total, string? Note);
-/// <summary>AI đọc ảnh hàng trên cân. ProductId null khi không khớp món nào của quầy.</summary>
+/// <summary>AI đọc ảnh hàng trên cân. ProductId null khi quầy không bán món này; khi đó Name là tên AI tự gọi.</summary>
 public record PhotoAnalysisDto(Guid? ProductId, string Name, int? Count, string Condition, bool Damaged);

@@ -40,6 +40,7 @@
                         @if (_analysis is { } z)
                         {
                             @if (z.ProductId is { } pid && _p?.Id != pid) { <button @onclick="() => Pick(pid)">AI nghĩ là @z.Name</button> }
+                            else if (z.ProductId is null && z.Name != "") { <p class="look warn">Giống @z.Name.ToLower(), quầy chưa có món này.</p> }
                             <p class="look @(z.Damaged ? "warn" : "")">@(z.Damaged ? "Có dấu hiệu dập, héo. " : "")@(z.Count is { } n ? $"Khoảng {n} cái. " : "")@z.Condition</p>
                         }
                     }

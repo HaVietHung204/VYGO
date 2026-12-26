@@ -40,7 +40,7 @@ public class AssistantService(AppDb db, Access access, DishService dishes, IAssi
     record Reply(string? Message, int? People, decimal? Budget, List<string>? Avoid, List<string>? Seen, List<ReplyDish>? Dishes);
     record ReplyDish(string? Name, string? HowTo, List<ReplyItem>? Items);
     record ReplyItem(string? Name, decimal Quantity);
-    record Look(string? Item, int? Count, string? Condition, bool Damaged);
+    record Look(string? What, string? Item, int? Count, string? Condition, bool Damaged);
 
     static T Parse<T>(string s)
     {
@@ -138,7 +138,8 @@ public class AssistantService(AppDb db, Access access, DishService dishes, IAssi
         var names = products.Select(p => p.Name).Distinct().ToArray();
         var system = $"""
             Bạn nhìn ảnh chụp hàng đặt trên cân ở chợ Việt Nam.
-            - item: chọn đúng một tên trong danh sách món của quầy. Không giống món nào thì chọn "{Unknown}". Không đoán bừa.
+            - what: tên thường gọi của thứ trong ảnh, gọi theo điều nhìn thấy, chưa cần xem danh sách. Ví dụ: cà tím, đu đủ xanh.
+            - item: tên trong danh sách món của quầy nếu what đúng là món đó. Quầy không bán đúng món đó thì chọn "{Unknown}", dù có món trông gần giống.
             - count: đếm số trái, củ, con nhìn thấy rõ; không đếm được (rau lá, thịt cắt, chất đống) thì null.
             - damaged: true khi thấy rõ vết dập, thối, héo úa hoặc mốc.
             - condition: một câu ngắn tiếng Việt tả vẻ ngoài: màu, chín hay sống, có dập héo không. Chỉ tả điều nhìn thấy, không kết luận an toàn thực phẩm.
@@ -147,11 +148,11 @@ public class AssistantService(AppDb db, Access access, DishService dishes, IAssi
         var schema = new
         {
             type = "object",
-            properties = new { condition = new { type = "string" }, item = new { type = "string", @enum = names.Append(Unknown).ToArray() }, count = new { type = new[] { "integer", "null" } }, damaged = new { type = "boolean" } },
-            required = new[] { "condition", "item", "count", "damaged" }
+            properties = new { condition = new { type = "string" }, what = new { type = "string" }, item = new { type = "string", @enum = names.Append(Unknown).ToArray() }, count = new { type = new[] { "integer", "null" } }, damaged = new { type = "boolean" } },
+            required = new[] { "condition", "what", "item", "count", "damaged" }
         };
         var r = Parse<Look>(await ai.Ask(system, "Hãy xem ảnh này.", jpeg, schema, ct));
         var p = products.FirstOrDefault(x => x.Name == r.Item);
-        return new(p?.Id, p?.Name ?? "", r.Count is > 0 and < 1000 ? r.Count : null, Cut(r.Condition, 300), r.Damaged);
+        return new(p?.Id, p?.Name ?? Cut(r.What, 60), r.Count is > 0 and < 1000 ? r.Count : null, Cut(r.Condition, 300), r.Damaged);
     }
 }

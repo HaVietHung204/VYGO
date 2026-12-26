@@ -64,8 +64,8 @@ public class AssistantTests(AppFixture app)
         var (o, stall) = await app.NewStall(); var (b, _) = await app.NewStall(); var p = (await app.NewProduct(o, stall, "Cà pháo")).Product.Id; var url = $"stalls/{stall}/analyze";
         app.Ai.Answer = """{"item":"Cà pháo","count":7,"condition":"Trắng, còn cuống xanh.","damaged":false}""";
         Assert.Equal(new PhotoAnalysisDto(p, "Cà pháo", 7, "Trắng, còn cuống xanh.", false), await (await Send(o, url, null, Png)).Read<PhotoAnalysisDto>());
-        app.Ai.Answer = """{"item":"Xe máy","count":-3,"condition":"?","damaged":true}""";
-        Assert.Equal(new PhotoAnalysisDto(null, "", null, "?", true), await (await Send(o, url, null, Png)).Read<PhotoAnalysisDto>());
+        app.Ai.Answer = """{"what":"xe máy","item":"Xe máy","count":-3,"condition":"?","damaged":true}""";
+        Assert.Equal(new PhotoAnalysisDto(null, "xe máy", null, "?", true), await (await Send(o, url, null, Png)).Read<PhotoAnalysisDto>());
         Assert.Equal(HttpStatusCode.Forbidden, (await Send(b, url, null, Png)).StatusCode);
     }
 
