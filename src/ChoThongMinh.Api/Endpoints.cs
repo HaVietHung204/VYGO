@@ -1,0 +1,108 @@
+using System.Net;
+using ChoThongMinh.Contracts;
+using ChoThongMinh.Core.Services;
+using Microsoft.AspNetCore.Mvc;
+
+namespace ChoThongMinh.Api;
+
+public static class Endpoints
+{
+    const string Cookie = "ctm_refresh", WebHeader = "X-Client";
+
+    static bool IsWeb(HttpContext c) => c.Request.Headers[WebHeader] == "web";
+
+    /// <summary>Web giữ mã làm mới trong cookie HttpOnly nên mã JavaScript không đọc được; app nhận trong nội dung trả về.</summary>
+    static AuthResponse Send(HttpContext c, AuthResponse r)
+    {
+        c.Response.Headers.CacheControl = "no-store";
+        if (!IsWeb(c)) return r;
+        c.Response.Cookies.Append(Cookie, r.RefreshToken!, Options(c, DateTimeOffset.UtcNow.AddDays(30)));
+        return r with { RefreshToken = null };
+    }
+    static CookieOptions Options(HttpContext c, DateTimeOffset? exp) => new() { HttpOnly = true, Secure = c.Request.IsHttps, SameSite = SameSiteMode.Strict, Path = "/api/v1/auth", Expires = exp };
+    static string? Token(HttpContext c, RefreshRequest? r) => IsWeb(c) ? c.Request.Cookies[Cookie] : r?.RefreshToken;
+
+    public static void MapApi(this WebApplication app)
+    {
+        var api = app.MapGroup("/api/v1").AddEndpointFilter<ValidationFilter>();
+
+        var auth = api.MapGroup("/auth").WithTags("Tài khoản").RequireRateLimiting("auth");
+        auth.MapGet("/setup", async (AuthService s) => new SetupStatusDto(await s.NeedsSetup())).DisableRateLimiting();
+        auth.MapPost("/setup", async (SetupRequest r, AuthService s, HttpContext c) =>
+        {
+            // Chỉ người ngồi tại máy chủ mới tạo được quản trị viên đầu tiên.
+            if (c.Connection.RemoteIpAddress is not { } ip || !IPAddress.IsLoopback(ip)) throw new AppException(403, "local_only", "Chỉ cài đặt lần đầu được ngay trên máy chủ.");
+            return Send(c, await s.Setup(r));
+        });
+        auth.MapPost("/register", async (RegisterRequest r, AuthService s, HttpContext c) => Send(c, await s.Register(r)));
+        auth.MapPost("/login", async (LoginRequest r, AuthService s, HttpContext c) => Send(c, await s.Login(r)));
+        auth.MapPost("/refresh", async ([FromBody] RefreshRequest? r, AuthService s, HttpContext c) => Send(c, await s.Refresh(Token(c, r)))).DisableRateLimiting();
+        auth.MapPost("/logout", async ([FromBody] RefreshRequest? r, AuthService s, HttpContext c) =>
+        {
+            await s.Logout(Token(c, r));
+            c.Response.Cookies.Delete(Cookie, Options(c, null));
+            return Results.NoContent();
+        }).DisableRateLimiting();
+        auth.MapPost("/change-password", async (ChangePasswordRequest r, AuthService s, HttpContext c) => Send(c, await s.ChangePassword(r)));
+
+        var me = api.MapGroup("/me").WithTags("Tài khoản");
+        me.MapGet("", (AuthService s) => s.Me());
+        me.MapPut("", (UpdateProfileRequest r, AuthService s) => s.UpdateProfile(r));
+        me.MapGet("/stalls", (StallService s) => s.Mine());
+
+        var users = api.MapGroup("/users").WithTags("Quản trị người dùng");
+        users.MapGet("", (string? q, int? page, int? size, AuthService s) => s.Users(q, page ?? 1, size ?? 50));
+        users.MapPut("/{id:guid}/active", async (Guid id, SetActiveRequest r, AuthService s) => { await s.SetActive(id, r.IsActive); return Results.NoContent(); });
+        users.MapPost("/{id:guid}/roles", async (Guid id, AssignRoleRequest r, AuthService s) => { await s.AssignRole(id, r, false); return Results.NoContent(); });
+        users.MapPost("/{id:guid}/roles/remove", async (Guid id, AssignRoleRequest r, AuthService s) => { await s.AssignRole(id, r, true); return Results.NoContent(); });
+        users.MapPost("/{id:guid}/reset-password", (Guid id, AuthService s) => s.ResetPassword(id));
+
+        var markets = api.MapGroup("/markets").WithTags("Chợ");
+        markets.MapGet("", (MarketService s) => s.List());
+        markets.MapPost("", (SaveMarketRequest r, MarketService s) => s.Save(null, r));
+        markets.MapPut("/{id:guid}", (Guid id, SaveMarketRequest r, MarketService s) => s.Save(id, r));
+        markets.MapGet("/{id:guid}/stalls", (Guid id, StallStatus? status, StallService s) => s.List(id, status));
+        markets.MapPost("/{id:guid}/stalls", (Guid id, SaveStallRequest r, StallService s) => s.Register(id, r));
+        markets.MapGet("/{id:guid}/products", (Guid id, string? q, Guid? categoryId, bool? inStock, int? page, int? size, ProductService s) =>
+            s.Search(id, q, categoryId, inStock ?? false, page ?? 1, size ?? 50));
+
+        var stalls = api.MapGroup("/stalls/{id:guid}").WithTags("Quầy");
+        stalls.MapGet("", (Guid id, StallService s) => s.Get(id));
+        stalls.MapGet("/detail", (Guid id, StallService s) => s.Detail(id));
+        stalls.MapPut("", (Guid id, SaveStallRequest r, StallService s) => s.Update(id, r));
+        stalls.MapPut("/status", async (Guid id, SetStallStatusRequest r, StallService s) => { await s.SetStatus(id, r); return Results.NoContent(); });
+        stalls.MapPut("/open", async (Guid id, SetStallOpenRequest r, StallService s) => { await s.SetOpen(id, r.IsOpen); return Results.NoContent(); });
+        stalls.MapGet("/members", (Guid id, StallService s) => s.Members(id));
+        stalls.MapPost("/members", async (Guid id, AddMemberRequest r, StallService s) => { await s.AddMember(id, r); return Results.NoContent(); });
+        stalls.MapDelete("/members/{userId:guid}", async (Guid id, Guid userId, StallService s) => { await s.RemoveMember(id, userId); return Results.NoContent(); });
+        stalls.MapGet("/products", (Guid id, ProductService s) => s.OfStall(id));
+        stalls.MapGet("/products/manage", (Guid id, bool? inactive, ProductService s) => s.Manage(id, inactive ?? false));
+        stalls.MapPost("/products", (Guid id, SaveProductRequest r, ProductService s) => s.Save(id, null, r));
+        stalls.MapPost("/products/daily", async (Guid id, DailyUpdateRequest r, ProductService s) => { await s.DailyUpdate(id, r); return Results.NoContent(); });
+
+        var products = api.MapGroup("/products/{id:guid}").WithTags("Sản phẩm, giá, tồn kho");
+        products.MapPut("", (Guid id, SaveProductRequest r, ProductService s) => s.Save(null, id, r));
+        products.MapPut("/price", async (Guid id, SetPriceRequest r, ProductService s) => { await s.SetPrice(id, r.Price); return Results.NoContent(); });
+        products.MapPut("/availability", async (Guid id, SetAvailabilityRequest r, ProductService s) => { await s.SetAvailability(id, r.Availability); return Results.NoContent(); });
+        products.MapPut("/active", async (Guid id, SetActiveRequest r, ProductService s) => { await s.SetActive(id, r.IsActive); return Results.NoContent(); });
+        products.MapGet("/prices", (Guid id, ProductService s) => s.History(id));
+        products.MapGet("/stock", (Guid id, StockService s) => s.List(id));
+        products.MapPost("/stock", (Guid id, StockMovementRequest r, StockService s) => s.Record(id, r));
+        // Xác thực bằng Bearer nên không cần chống giả mạo biểu mẫu.
+        products.MapPost("/image", async (Guid id, IFormFile file, ProductService s, CancellationToken ct) =>
+        {
+            await using var f = file.OpenReadStream();
+            return new { url = await s.SetImage(id, f, ct) };
+        }).DisableAntiforgery().WithMetadata(new RequestSizeLimitAttribute(5 * 1024 * 1024));
+
+        var catalog = api.MapGroup("/catalog").WithTags("Danh mục chuẩn");
+        catalog.MapGet("/categories", (CatalogService s) => s.Categories());
+        catalog.MapPost("/categories", (SaveCategoryRequest r, CatalogService s) => s.SaveCategory(null, r));
+        catalog.MapPut("/categories/{id:guid}", (Guid id, SaveCategoryRequest r, CatalogService s) => s.SaveCategory(id, r));
+        catalog.MapGet("/products", (string? q, Guid? categoryId, int? page, int? size, CatalogService s) => s.Products(q, categoryId, page ?? 1, size ?? 50));
+        catalog.MapPost("/products", (SaveCatalogProductRequest r, CatalogService s) => s.SaveProduct(null, r));
+        catalog.MapPut("/products/{id:guid}", (Guid id, SaveCatalogProductRequest r, CatalogService s) => s.SaveProduct(id, r));
+
+        api.MapFallback(() => { throw AppException.NotFound("địa chỉ API"); });
+    }
+}

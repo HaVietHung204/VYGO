@@ -1,0 +1,80 @@
+using System.Threading.RateLimiting;
+using ChoThongMinh.Api;
+using ChoThongMinh.Core.Data;
+using ChoThongMinh.Core.Services;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.FileProviders;
+using Scalar.AspNetCore;
+
+var builder = WebApplication.CreateBuilder(args);
+builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true).AddEnvironmentVariables().AddCommandLine(args);
+var cfg = builder.Configuration;
+
+var dataDir = Path.GetFullPath(cfg["DataDir"] ?? "App_Data", builder.Environment.ContentRootPath);
+var filesDir = Path.Combine(dataDir, "files");
+Directory.CreateDirectory(filesDir);
+
+var conn = cfg.GetConnectionString("Main");
+if (string.IsNullOrEmpty(conn)) throw new InvalidOperationException("Thiếu ConnectionStrings:Main. Xem README.md.");
+builder.Services.AddDbContext<AppDb>(o => o.UseMySQL(conn));
+
+var jwt = new JwtIssuer(cfg, dataDir);
+builder.Services.AddSingleton<IAccessTokenIssuer>(jwt);
+builder.Services.AddSingleton<IFileStore>(new DiskFileStore(filesDir));
+builder.Services.AddScoped<CurrentUser>().AddScoped<Access>().AddScoped<SampleData>().AddScoped<AuthService>().AddScoped<MarketService>()
+    .AddScoped<StallService>().AddScoped<CatalogService>().AddScoped<ProductService>().AddScoped<StockService>();
+
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o =>
+{
+    o.MapInboundClaims = false;
+    o.TokenValidationParameters = new() { ValidIssuer = JwtIssuer.Issuer, ValidAudience = JwtIssuer.Issuer, IssuerSigningKey = jwt.Key, ClockSkew = TimeSpan.FromSeconds(30) };
+});
+builder.Services.AddExceptionHandler<ErrorHandler>().AddProblemDetails();
+builder.Services.AddOpenApi("v1");
+builder.Services.AddCors(o => o.AddDefaultPolicy(p => p.WithOrigins(cfg.GetSection("Cors:Origins").Get<string[]>() ?? []).AllowAnyHeader().AllowAnyMethod()));
+var authLimit = cfg.GetValue("RateLimit:AuthPerMinute", 20);
+builder.Services.AddRateLimiter(o =>
+{
+    o.RejectionStatusCode = 429;
+    o.AddPolicy("auth", c => RateLimitPartition.GetFixedWindowLimiter(c.Connection.RemoteIpAddress?.ToString() ?? "?", _ => new() { PermitLimit = authLimit, Window = TimeSpan.FromMinutes(1) }));
+    o.OnRejected = async (c, ct) => await c.HttpContext.Response.WriteAsJsonAsync(new { status = 429, code = "too_many_requests", detail = "Bạn thao tác quá nhanh. Hãy đợi một phút." }, ct);
+});
+
+var app = builder.Build();
+
+using (var scope = app.Services.CreateScope())
+{
+    if (cfg.GetValue("Database:AutoMigrate", true)) await scope.ServiceProvider.GetRequiredService<AppDb>().Database.MigrateAsync();
+    await scope.ServiceProvider.GetRequiredService<SampleData>().SeedCatalog();
+}
+
+app.UseExceptionHandler(new ExceptionHandlerOptions { SuppressDiagnosticsCallback = c => c.Exception is AppException });
+app.Use((c, next) =>
+{
+    c.Response.Headers.XContentTypeOptions = "nosniff";
+    c.Response.Headers["Referrer-Policy"] = "same-origin";
+    c.Response.Headers.XFrameOptions = "DENY";
+    return next();
+});
+if (app.Environment.IsDevelopment()) app.UseWebAssemblyDebugging();
+app.UseStaticFiles(new StaticFileOptions { FileProvider = new PhysicalFileProvider(filesDir), RequestPath = "/files" });
+app.UseRouting();
+app.UseCors();
+app.UseAuthentication();
+app.UseRateLimiter();
+app.Use((c, next) =>
+{
+    if (Guid.TryParse(c.User.FindFirst("sub")?.Value, out var id)) c.RequestServices.GetRequiredService<CurrentUser>().Id = id;
+    return next();
+});
+
+app.MapOpenApi();
+app.MapScalarApiReference("/api-docs", o => o.WithTitle("API Chợ thông minh"));
+app.MapGet("/health", async (AppDb db) => await db.Database.CanConnectAsync() ? Results.Ok(new { status = "ok" }) : Results.StatusCode(503)).ExcludeFromDescription();
+app.MapApi();
+app.MapStaticAssets();
+app.MapFallbackToFile("index.html");
+app.Run();
+
+public partial class Program;

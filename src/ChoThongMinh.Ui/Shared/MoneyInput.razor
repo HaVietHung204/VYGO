@@ -1,0 +1,13 @@
+@* Nhập tiền: chỉ nhận chữ số, tự chấm hàng nghìn. *@
+<input type="text" inputmode="numeric" id="@Id" class="money" aria-label="@Label" value="@(Value is { } v ? Texts.Number(v) : "")" @onchange="Set" />
+@code {
+    [Parameter] public decimal? Value { get; set; }
+    [Parameter] public EventCallback<decimal?> ValueChanged { get; set; }
+    [Parameter] public string? Id { get; set; }
+    [Parameter] public string? Label { get; set; }
+    Task Set(ChangeEventArgs e)
+    {
+        var d = new string((e.Value?.ToString() ?? "").Where(char.IsAsciiDigit).Take(10).ToArray());
+        return ValueChanged.InvokeAsync(d.Length == 0 ? null : decimal.Parse(d));
+    }
+}

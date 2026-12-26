@@ -1,0 +1,26 @@
+@page "/tai-khoan"
+@inherits PageBase
+<PageTitle>Tài khoản</PageTitle>
+@if (Api.User is { } u)
+{
+    <section class="narrow">
+        <h1>Tài khoản</h1>
+        <p><b>@u.Phone</b></p>
+        <label>Họ tên <input @bind="_name" /></label>
+        <button @onclick="@(() => Run(async () => { await Api.Put("me", new UpdateProfileRequest { FullName = _name }); await Api.Reload(); }, "Đã lưu"))" disabled="@Busy">Lưu tên</button>
+        @if (u.Roles.Count > 0) { <h2>Vai trò</h2><ul>@foreach (var r in u.Roles) { <li>@r.Role.Name()@(r.ScopeName is null ? "" : ": " + r.ScopeName)</li> }</ul> }
+        <h2>Đổi mật khẩu</h2>
+        <EditForm Model="_pw" OnValidSubmit="@(() => Run(async () => { await Api.SignIn("change-password", _pw); _pw = new(); }, "Đã đổi mật khẩu. Các máy khác sẽ phải đăng nhập lại."))">
+            <DataAnnotationsValidator />
+            <label>Mật khẩu hiện tại <InputText type="password" @bind-Value="_pw.CurrentPassword" autocomplete="current-password" /><ValidationMessage For="() => _pw.CurrentPassword" /></label>
+            <label>Mật khẩu mới <InputText type="password" @bind-Value="_pw.NewPassword" autocomplete="new-password" /><ValidationMessage For="() => _pw.NewPassword" /></label>
+            <button disabled="@Busy">Đổi mật khẩu</button>
+        </EditForm>
+        <hr />
+        <button class="danger" @onclick="@(async () => { await Run(Api.SignOut); Nav.NavigateTo(""); })">Đăng xuất</button>
+    </section>
+}
+@code {
+    string _name = ""; ChangePasswordRequest _pw = new();
+    protected override void OnInitialized() { if (!NeedLogin()) _name = Api.User!.FullName; }
+}

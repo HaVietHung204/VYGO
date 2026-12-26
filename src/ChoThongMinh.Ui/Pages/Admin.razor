@@ -1,0 +1,91 @@
+@page "/quan-tri"
+@inherits PageBase
+<PageTitle>Quản trị</PageTitle>
+@if (Api.IsManager)
+{
+    <h1>Quản trị</h1>
+    <div class="chips tabs">@foreach (var (k, t) in Tabs) { <button class="@(_tab == k ? "on" : "")" @onclick="() => Open(k)">@t</button> }</div>
+    @if (_tab == "quay")
+    {
+        <label>Chợ <select @bind="_market" @bind:after="() => Open(_tab)">@foreach (var m in _markets.Where(Managed)) { <option value="@m.Id">@m.Name</option> }</select></label>
+        <p class="hint">Trang này không hiện doanh thu, giá vốn, tồn kho và tài khoản ngân hàng của từng quầy.</p>
+        @if (_stalls.Count == 0) { <p class="empty">Chưa có quầy nào.</p> }
+        <ul class="log">@foreach (var s in _stalls)
+        {
+            <li><b>@s.Code</b><span>@s.Name<br /><small>@s.Zone</small></span><em class="st-@s.Status">@s.Status.Name()</em>
+                <span class="row">@if (s.Status != StallStatus.Active) { <button class="main" @onclick="() => Status(s, StallStatus.Active)">Duyệt</button> }
+                @if (s.Status == StallStatus.Pending) { <button class="danger" @onclick="() => Status(s, StallStatus.Rejected)">Từ chối</button> }
+                @if (s.Status == StallStatus.Active) { <button class="danger" @onclick="() => Status(s, StallStatus.Suspended)">Tạm khóa</button> }</span></li>
+        }</ul>
+    }
+    else if (_tab == "cho")
+    {
+        <ul class="log">@foreach (var m in _markets) { <li><b>@m.Code</b><span>@m.Name<br /><small>@m.Address</small></span><em>@(m.IsActive ? "Hoạt động" : "Đã tắt")</em><button @onclick="() => { _mid = m.Id; _m = new() { Code = m.Code, Name = m.Name, Address = m.Address, IsActive = m.IsActive }; }">Sửa</button></li> }</ul>
+        <h2>@(_mid is null ? "Thêm chợ" : "Sửa chợ")</h2>
+        <EditForm Model="_m" OnValidSubmit="SaveMarket"><DataAnnotationsValidator />
+            <div class="cols"><label>Mã chợ <InputText @bind-Value="_m.Code" placeholder="BEN-THANH" /><ValidationMessage For="() => _m.Code" /></label><label>Tên chợ <InputText @bind-Value="_m.Name" /><ValidationMessage For="() => _m.Name" /></label><label>Địa chỉ <InputText @bind-Value="_m.Address" /></label></div>
+            <label class="check"><InputCheckbox @bind-Value="_m.IsActive" /> Đang hoạt động</label>
+            <button class="main" disabled="@Busy">Lưu chợ</button></EditForm>
+    }
+    else if (_tab == "nguoi-dung")
+    {
+        <form class="search" @onsubmit="LoadUsers" @onsubmit:preventDefault><input type="search" placeholder="Tên hoặc số điện thoại" aria-label="Tìm người dùng" @bind="_q" /><button>Tìm</button></form>
+        @if (_temp is not null) { <p class="note">Mật khẩu tạm: <b>@_temp</b>. Hãy đọc cho người dùng và nhắc họ đổi ngay. Mật khẩu này chỉ hiện một lần.</p> }
+        <ul class="log">@foreach (var u in _users)
+        {
+            <li><span><b>@u.FullName</b><br /><small>@u.Phone</small></span><span>@string.Join(", ", u.Roles.Select(r => r.Role.Name() + (r.ScopeName is null ? "" : " " + r.ScopeName)))</span>
+                <span class="row"><button @onclick="() => { _sel = _sel == u.Id ? null : u.Id; }">Cấp quyền</button><button @onclick="() => Reset(u)">Mật khẩu tạm</button>@if (u.Id != Api.User!.Id) { <button class="@(u.IsActive ? "danger" : "")" @onclick="() => Lock(u)">@(u.IsActive ? "Khóa" : "Mở khóa")</button> }</span>
+                @if (_sel == u.Id)
+                {
+                    <div class="row wide"><select @bind="_role.Role" aria-label="Vai trò">@foreach (var r in new[] { Role.MarketManager, Role.OperationsStaff, Role.SystemAdmin }) { <option value="@r">@r.Name()</option> }</select>
+                    @if (_role.Role != Role.SystemAdmin) { <select @bind="_role.MarketId" aria-label="Chợ"><option value="">Chọn chợ</option>@foreach (var m in _markets) { <option value="@m.Id">@m.Name</option> }</select> }
+                    <button class="main" @onclick="@(() => Assign(u, ""))">Thêm quyền</button><button class="danger" @onclick="@(() => Assign(u, "/remove"))">Bỏ quyền</button></div>
+                }</li>
+        }</ul>
+    }
+    else
+    {
+        <form class="search" @onsubmit="LoadCatalog" @onsubmit:preventDefault><input type="search" placeholder="Tìm trong danh mục chuẩn" aria-label="Tìm sản phẩm chuẩn" @bind="_q" /><button>Tìm</button></form>
+        <p>@_total sản phẩm chuẩn. Quầy chọn món từ danh mục này để tìm kiếm và AI nhận đúng tên.</p>
+        <EditForm Model="_c" OnValidSubmit="SaveCatalog"><DataAnnotationsValidator />
+            <div class="cols"><label>Tên sản phẩm <InputText @bind-Value="_c.Name" /><ValidationMessage For="() => _c.Name" /></label><label>Tên gọi khác, cách nhau bằng dấu phẩy <InputText @bind-Value="_c.Aliases" /></label>
+            <label>Nhóm <InputSelect @bind-Value="_c.CategoryId"><option value="@Guid.Empty">Chọn nhóm</option>@foreach (var c in _cats) { <option value="@c.Id">@c.Name</option> }</InputSelect></label>
+            <label>Đơn vị <InputSelect @bind-Value="_c.DefaultUnit">@foreach (var u in Enum.GetValues<Unit>()) { <option value="@u">@u.Name()</option> }</InputSelect></label></div>
+            <button class="main" disabled="@Busy">@(_cid is null ? "Thêm sản phẩm" : "Lưu sản phẩm")</button></EditForm>
+        <ul class="log">@foreach (var p in _products) { <li><b>@p.Name</b><span>@p.CategoryName<br /><small>@p.Aliases</small></span><span>@p.DefaultUnit.Name()</span><button @onclick="() => { _cid = p.Id; _c = new() { Name = p.Name, Aliases = p.Aliases, CategoryId = p.CategoryId, DefaultUnit = p.DefaultUnit }; }">Sửa</button></li> }</ul>
+    }
+}
+else { <h1>Quản trị</h1><p>Bạn không có quyền vào trang này.</p> }
+@code {
+    string _tab = "quay", _q = ""; string? _temp; Guid _market; Guid? _mid, _sel, _cid; int _total;
+    List<MarketDto> _markets = []; List<StallDto> _stalls = []; IReadOnlyList<UserDto> _users = []; List<CategoryDto> _cats = []; IReadOnlyList<CatalogProductDto> _products = [];
+    SaveMarketRequest _m = new(); AssignRoleRequest _role = new() { Role = Role.MarketManager }; SaveCatalogProductRequest _c = new();
+    IEnumerable<(string, string)> Tabs => Api.IsAdmin ? [("quay", "Quầy"), ("cho", "Chợ"), ("nguoi-dung", "Người dùng"), ("danh-muc", "Danh mục chuẩn")] : [("quay", "Quầy")];
+    bool Managed(MarketDto m) => Api.IsAdmin || Api.User!.Roles.Any(r => r.Role == Role.MarketManager && r.MarketId == m.Id);
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (NeedLogin() || !Api.IsManager) return;
+        await Run(async () => { await LoadMarkets(); _market = _markets.FirstOrDefault(Managed)?.Id ?? default; });
+        await Open("quay");
+    }
+    async Task LoadMarkets() => _markets = await Api.Get<List<MarketDto>>("markets");
+    Task Open(string t) => Run(async () =>
+    {
+        if (t != _tab) { _q = ""; _temp = null; }
+        _tab = t;
+        if (t == "quay" && _market != default) _stalls = (await Api.Get<List<StallDto>>($"markets/{_market}/stalls")).OrderBy(s => s.Status).ToList();
+        if (t == "nguoi-dung") await Users();
+        if (t == "danh-muc") { _cats = await Api.Get<List<CategoryDto>>("catalog/categories"); await Catalog(); }
+    });
+    Task Status(StallDto s, StallStatus st) => Run(async () => { await Api.Put($"stalls/{s.Id}/status", new SetStallStatusRequest { Status = st }); _stalls = await Api.Get<List<StallDto>>($"markets/{_market}/stalls"); }, st.Name());
+    Task SaveMarket() => Run(async () => { if (_mid is null) await Api.Post("markets", _m); else await Api.Put($"markets/{_mid}", _m); _mid = null; _m = new(); await LoadMarkets(); if (_market == default) _market = _markets[0].Id; }, "Đã lưu chợ");
+    async Task Users() => _users = (await Api.Get<Page<UserDto>>($"users?q={Uri.EscapeDataString(_q)}")).Items;
+    Task LoadUsers() => Run(Users);
+    Task Lock(UserDto u) => Run(async () => { await Api.Put($"users/{u.Id}/active", new SetActiveRequest { IsActive = !u.IsActive }); await Users(); });
+    Task Reset(UserDto u) => Run(async () => _temp = (await Api.Post<TemporaryPasswordDto>($"users/{u.Id}/reset-password", new { })).Password);
+    Task Assign(UserDto u, string path) => Run(async () => { await Api.Post($"users/{u.Id}/roles{path}", _role); await Users(); _sel = null; }, "Đã lưu quyền");
+    async Task Catalog() { var r = await Api.Get<Page<CatalogProductDto>>($"catalog/products?size=100&q={Uri.EscapeDataString(_q)}"); _products = r.Items; _total = r.Total; }
+    Task LoadCatalog() => Run(Catalog);
+    Task SaveCatalog() => Run(async () => { if (_cid is null) await Api.Post("catalog/products", _c); else await Api.Put($"catalog/products/{_cid}", _c); _cid = null; _c = new() { CategoryId = _c.CategoryId }; await Catalog(); }, "Đã lưu sản phẩm");
+}

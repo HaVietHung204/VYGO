@@ -1,0 +1,144 @@
+@page "/ban-hang/{Id:guid}"
+@inherits PageBase
+<PageTitle>@(_s?.Stall.Name ?? "Quầy")</PageTitle>
+@if (_s is not null)
+{
+    <p><a href="ban-hang">← Quầy của tôi</a></p>
+    <div class="row between"><h1>@_s.Stall.Name</h1>
+        @if (_s.Stall.Status == StallStatus.Active) { <button class="@(_s.Stall.IsOpen ? "" : "main")" @onclick="ToggleOpen" disabled="@Busy">@(_s.Stall.IsOpen ? "Đang mở, bấm để nghỉ" : "Mở bán hôm nay")</button> }
+    </div>
+    @if (_s.Stall.Status != StallStatus.Active) { <p class="note"><b>@_s.Stall.Status.Name().</b> @(_s.StatusNote ?? "Bạn vẫn thêm món được trong lúc chờ. Khách chưa thấy quầy này.")</p> }
+    <div class="chips tabs">@foreach (var (k, t) in Tabs) { <button class="@(_tab == k ? "on" : "")" @onclick="() => Open(k)">@t</button> }</div>
+
+    @if (_tab == "hang")
+    {
+        @if (_edit is null)
+        {
+            <div class="row between"><button @onclick="() => Edit(null)">Thêm món</button><button class="main" @onclick="SaveDaily" disabled="@(Busy || _items.Count == 0)">Xác nhận giá hôm nay</button></div>
+            @if (_items.Count == 0) { <p class="empty">Chưa có món nào.</p> }
+            <ul class="daily">
+                @foreach (var i in _items)
+                {
+                    <li>
+                        <button class="name" @onclick="() => Edit(i.P)" aria-label="@($"Sửa {i.P.Product.Name}")">@if (i.P.Product.ImageUrl is not null) { <img src="@i.P.Product.ImageUrl" alt="" /> }<span><b>@i.P.Product.Name</b>@if (i.P.StockMode == StockMode.Quantity) { <small>Còn @Texts.Number(i.P.Quantity) @i.P.Product.Unit.Name()</small> }</span></button>
+                        <span class="pr"><MoneyInput @bind-Value="i.Price" Label="@($"Giá {i.P.Product.Name}")" /> đ/@i.P.Product.Unit.Name()</span>
+                        <span class="seg">@foreach (var a in Enum.GetValues<Availability>()) { <button class="@($"a{(int)a}") @(i.Status == a ? "on" : "")" aria-pressed="@(i.Status == a ? "true" : "false")" @onclick="() => i.Status = a">@a.Name()</button> }</span>
+                    </li>
+                }
+            </ul>
+        }
+        else
+        {
+            <h2>@(_editing is null ? "Thêm món" : "Sửa món")</h2>
+            <EditForm Model="_edit" OnValidSubmit="SaveProduct">
+                <DataAnnotationsValidator />
+                @if (_editing is null)
+                {
+                    <label>Tìm trong danh mục chuẩn <input type="search" placeholder="Ví dụ: ca chua" @bind="_cq" @bind:event="oninput" @bind:after="FindCatalog" /></label>
+                    <div class="chips">@foreach (var c in _found) { <button type="button" class="@(_edit.CatalogProductId == c.Id ? "on" : "")" @onclick="() => Pick(c)">@c.Name</button> }</div>
+                }
+                <div class="cols">
+                    <label>Tên món <InputText @bind-Value="_edit.Name" /><ValidationMessage For="() => _edit.Name" /></label>
+                    @if (_edit.CatalogProductId is null) { <label>Nhóm hàng <InputSelect @bind-Value="_edit.CategoryId"><option value="@Guid.Empty">Chọn nhóm</option>@foreach (var c in _cats) { <option value="@c.Id">@c.Name</option> }</InputSelect></label> }
+                    <label>Bán theo <InputSelect @bind-Value="_edit.Unit">@foreach (var u in Enum.GetValues<Unit>()) { <option value="@u">@u.Name()</option> }</InputSelect></label>
+                    <label>Giá bán (đồng) <MoneyInput Value="_edit.Price" ValueChanged="v => _edit.Price = v ?? 0" /></label>
+                    @if (Owner) { <label>Giá vốn (chỉ chủ quầy thấy) <MoneyInput @bind-Value="_edit.CostPrice" /></label> }
+                </div>
+                <label>Ghi chú cho khách <InputText @bind-Value="_edit.Description" /></label>
+                <label class="check"><input type="checkbox" checked="@(_edit.StockMode == StockMode.Quantity)" @onchange="e => _edit.StockMode = (bool)e.Value! ? StockMode.Quantity : StockMode.StatusOnly" /> Theo dõi số lượng tồn</label>
+                @if (_edit.StockMode == StockMode.Quantity) { <label>Báo sắp hết khi còn từ <InputNumber @bind-Value="_edit.LowStockThreshold" step="any" min="0" /></label> }
+                <div class="row"><button class="main" disabled="@Busy">Lưu món</button><button type="button" @onclick="@(() => _edit = null)">Quay lại</button>
+                    @if (_editing is not null) { <button type="button" class="danger" @onclick="Remove" disabled="@Busy">Ngừng bán</button> }</div>
+            </EditForm>
+            @if (_editing is not null)
+            {
+                <h3>Ảnh món</h3>
+                @if (_editing.Product.ImageUrl is not null) { <img class="photo" src="@_editing.Product.ImageUrl" alt="@_editing.Product.Name" /> }
+                <label>Chọn hoặc chụp ảnh <InputFile OnChange="Photo" accept="image/*" /></label>
+                @if (_editing.StockMode == StockMode.Quantity)
+                {
+                    <h3>Tồn kho: @Texts.Number(_editing.Quantity) @_editing.Product.Unit.Name()</h3>
+                    <div class="cols">
+                        <label>Việc <select @bind="_mv.Type">@foreach (var t in new[] { StockMovementType.Receive, StockMovementType.Waste, StockMovementType.Count, StockMovementType.Return }) { <option value="@t">@t.Name()</option> }</select></label>
+                        <label>@(_mv.Type == StockMovementType.Count ? "Số đếm được" : "Số lượng") <input type="number" step="any" min="0" @bind="_mv.Quantity" /></label>
+                        <label>Ghi chú <input @bind="_mv.Note" /></label>
+                    </div>
+                    <button @onclick="Stock" disabled="@Busy">Ghi kho</button>
+                    <ul class="log">@foreach (var m in _moves) { <li><span>@m.At.ToLocalTime().ToString("dd/MM HH:mm")</span><span>@m.Type.Name() @(m.Note)</span><b>@(m.Change > 0 ? "+" : "")@Texts.Number(m.Change)</b><span>còn @Texts.Number(m.BalanceAfter)</span></li> }</ul>
+                }
+                @if (_prices.Count > 0) { <h3>Lịch sử giá</h3><ul class="log">@foreach (var h in _prices) { <li><span>@h.ChangedAt.ToLocalTime().ToString("dd/MM HH:mm")</span><span>@h.ChangedBy</span><b>@Texts.Money(h.OldPrice) → @Texts.Money(h.NewPrice)</b></li> }</ul> }
+            }
+        }
+    }
+    else if (_tab == "thong-tin") { <StallForm Model="_info" OnSave="SaveInfo" /> }
+    else
+    {
+        <ul class="log">@foreach (var m in _members) { <li><b>@m.FullName</b><span>@m.Phone</span><span>@m.Role.Name()</span>@if (Owner && m.Role == Role.StallStaff) { <button class="danger" @onclick="() => RemoveMember(m)">Bỏ</button> }</li> }</ul>
+        @if (Owner) { <label>Số điện thoại nhân viên (đã có tài khoản) <input type="tel" @bind="_phone" /></label><button @onclick="AddMember" disabled="@Busy">Thêm nhân viên</button> }
+    }
+}
+@code {
+    [Parameter] public Guid Id { get; set; }
+    class Row(StallProductDto p) { public StallProductDto P = p; public decimal? Price = p.Product.Price; public Availability Status = p.Product.Availability; }
+
+    StallDetailDto? _s; string _tab = "hang"; List<Row> _items = []; List<CategoryDto> _cats = [];
+    SaveProductRequest? _edit; StallProductDto? _editing; string _cq = ""; IReadOnlyList<CatalogProductDto> _found = [];
+    StockMovementRequest _mv = new(); List<StockMovementDto> _moves = []; List<PriceHistoryDto> _prices = [];
+    SaveStallRequest _info = new(); List<StallMemberDto> _members = []; string _phone = "";
+    bool Owner => Api.User?.Roles.Any(r => r.Role == Role.StallOwner && r.StallId == Id) == true;
+    IEnumerable<(string, string)> Tabs => Owner ? [("hang", "Hàng hôm nay"), ("thong-tin", "Thông tin quầy"), ("nhan-vien", "Nhân viên")] : [("hang", "Hàng hôm nay"), ("nhan-vien", "Nhân viên")];
+
+    protected override Task OnInitializedAsync() => NeedLogin() ? Task.CompletedTask : Run(async () =>
+    {
+        _s = await Api.Get<StallDetailDto>($"stalls/{Id}/detail"); _cats = await Api.Get<List<CategoryDto>>("catalog/categories"); await Load();
+    });
+    async Task Load() => _items = (await Api.Get<List<StallProductDto>>($"stalls/{Id}/products/manage")).Select(p => new Row(p)).ToList();
+    async Task Open(string tab)
+    {
+        _tab = tab; _edit = null;
+        if (tab == "nhan-vien") await Run(async () => _members = await Api.Get<List<StallMemberDto>>($"stalls/{Id}/members"));
+        if (tab == "thong-tin") _info = new() { Code = _s!.Stall.Code, Name = _s.Stall.Name, Zone = _s.Stall.Zone, Description = _s.Stall.Description, Phone = _s.Phone, BankCode = _s.BankCode, BankAccount = _s.BankAccount, BankAccountName = _s.BankAccountName };
+    }
+    Task ToggleOpen() => Run(async () => { await Api.Put($"stalls/{Id}/open", new SetStallOpenRequest { IsOpen = !_s!.Stall.IsOpen }); _s = await Api.Get<StallDetailDto>($"stalls/{Id}/detail"); });
+    Task SaveInfo() => Run(async () => { await Api.Put($"stalls/{Id}", _info); _s = await Api.Get<StallDetailDto>($"stalls/{Id}/detail"); }, "Đã lưu");
+
+    Task SaveDaily() => Run(async () =>
+    {
+        // Chỉ gửi trạng thái đã đổi để không đè lên trạng thái máy khác vừa cập nhật.
+        await Api.Post($"stalls/{Id}/products/daily", new DailyUpdateRequest { Items = _items.Select(i => new DailyUpdateItem { ProductId = i.P.Product.Id, Price = i.Price, Availability = i.Status == i.P.Product.Availability ? null : i.Status }).ToList() });
+        await Load();
+    }, "Đã cập nhật giá hôm nay");
+
+    async Task Edit(StallProductDto? p)
+    {
+        _editing = p; _cq = ""; _found = []; _moves = []; _prices = []; _mv = new();
+        _edit = p is null ? new() : new() { CatalogProductId = p.Product.CatalogProductId, CategoryId = p.Product.CategoryId, Name = p.Product.Name, Description = p.Product.Description, Unit = p.Product.Unit, Price = p.Product.Price, CostPrice = p.CostPrice, StockMode = p.StockMode, LowStockThreshold = decimal.Parse(p.LowStockThreshold.ToString("G29")), Version = p.Version };
+        if (p is not null) await Run(() => Details(p));
+    }
+    async Task Details(StallProductDto p)
+    {
+        _prices = await Api.Get<List<PriceHistoryDto>>($"products/{p.Product.Id}/prices");
+        if (p.StockMode == StockMode.Quantity) _moves = await Api.Get<List<StockMovementDto>>($"products/{p.Product.Id}/stock");
+    }
+    async Task FindCatalog()
+    {
+        var q = _cq; if (q.Trim().Length < 2) { _found = []; return; }
+        try { var r = await Api.Get<Page<CatalogProductDto>>($"catalog/products?size=8&q={Uri.EscapeDataString(q)}"); if (q == _cq) _found = r.Items; }
+        catch (ApiException e) { Toast.Show(e.Message, true); }
+    }
+    void Pick(CatalogProductDto c) { _edit!.CatalogProductId = c.Id; _edit.CategoryId = c.CategoryId; _edit.Name = c.Name; _edit.Unit = c.DefaultUnit; }
+    async Task SaveProduct() { if (await Run(async () => { if (_editing is null) await Api.Post($"stalls/{Id}/products", _edit!); else await Api.Put($"products/{_editing.Product.Id}", _edit!); await Load(); }, "Đã lưu món")) _edit = null; }
+    async Task Remove() { if (await Run(async () => { await Api.Put($"products/{_editing!.Product.Id}/active", new SetActiveRequest()); await Load(); }, "Đã ngừng bán món này")) _edit = null; }
+    async Task Refresh() { await Load(); _editing = _items.First(i => i.P.Product.Id == _editing!.Product.Id).P; _edit!.Version = _editing.Version; await Details(_editing); }
+    Task Photo(InputFileChangeEventArgs e) => Run(async () =>
+    {
+        // Thu nhỏ ngay trên máy để tiết kiệm dữ liệu di động.
+        var f = await e.File.RequestImageFileAsync("image/jpeg", 1200, 1200);
+        using var ms = new MemoryStream(); await f.OpenReadStream(5 * 1024 * 1024).CopyToAsync(ms);
+        await Api.Upload($"products/{_editing!.Product.Id}/image", ms.ToArray(), "anh.jpg"); await Refresh();
+    }, "Đã lưu ảnh");
+    // Giữ nguyên RequestId khi gửi lỗi để bấm lại không ghi hai lần.
+    Task Stock() => Run(async () => { await Api.Post($"products/{_editing!.Product.Id}/stock", _mv); _mv = new() { Type = _mv.Type }; await Refresh(); }, "Đã ghi kho");
+    Task AddMember() => Run(async () => { await Api.Post($"stalls/{Id}/members", new AddMemberRequest { Phone = _phone }); _phone = ""; _members = await Api.Get<List<StallMemberDto>>($"stalls/{Id}/members"); }, "Đã thêm");
+    Task RemoveMember(StallMemberDto m) => Run(async () => { await Api.Delete($"stalls/{Id}/members/{m.UserId}"); _members = await Api.Get<List<StallMemberDto>>($"stalls/{Id}/members"); }, "Đã bỏ");
+}

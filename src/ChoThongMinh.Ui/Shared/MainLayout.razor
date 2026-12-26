@@ -1,0 +1,28 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject Api Api
+@inject Toasts Toast
+@inject NavigationManager Nav
+<header class="top">
+    <a class="brand" href="">Chợ thông minh</a>
+    <nav>
+        <NavLink href="" Match="NavLinkMatch.All">Đi chợ</NavLink>
+        <NavLink href="ban-hang">Bán hàng</NavLink>
+        @if (Api.IsManager) { <NavLink href="quan-tri">Quản trị</NavLink> }
+        @if (Api.User is null) { <NavLink href="dang-nhap">Đăng nhập</NavLink> } else { <NavLink href="tai-khoan">Tài khoản</NavLink> }
+    </nav>
+</header>
+<main>@if (Api.Ready) { @Body } else { <p class="loading">Đang mở chợ…</p> }</main>
+<div class="toasts" role="status">@if (Toast.Text is not null) { <div class="toast @(Toast.IsError ? "bad" : "")">@Toast.Text</div> }</div>
+@code {
+    protected override async Task OnInitializedAsync()
+    {
+        Api.Changed += Redraw; Toast.Changed += Redraw;
+        await Api.Start();
+        if (Api.User is null)
+            try { if ((await Api.Get<SetupStatusDto>("auth/setup")).NeedsSetup) Nav.NavigateTo("cai-dat"); }
+            catch (ApiException e) { Toast.Show(e.Message, true); }
+    }
+    void Redraw() => InvokeAsync(StateHasChanged);
+    public void Dispose() { Api.Changed -= Redraw; Toast.Changed -= Redraw; }
+}

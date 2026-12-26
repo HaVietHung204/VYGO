@@ -1,0 +1,37 @@
+@page "/dang-nhap"
+@page "/dang-ky"
+@page "/cai-dat"
+@inherits PageBase
+<PageTitle>@Title</PageTitle>
+<section class="narrow">
+    <h1>@Title</h1>
+    @if (Mode == "cai-dat") { <p>Tạo tài khoản quản trị viên đầu tiên. Bước này chỉ làm một lần, ngay trên máy chủ.</p> }
+    <EditForm Model="_m" OnValidSubmit="Submit">
+        <DataAnnotationsValidator />
+        @if (Mode != "dang-nhap") { <label>Họ tên <InputText @bind-Value="_m.FullName" autocomplete="name" /><ValidationMessage For="() => _m.FullName" /></label> }
+        <label>Số điện thoại <InputText @bind-Value="_m.Phone" type="tel" autocomplete="username" /><ValidationMessage For="() => _m.Phone" /></label>
+        <label>Mật khẩu <InputText @bind-Value="_m.Password" type="password" autocomplete="@(Mode == "dang-nhap" ? "current-password" : "new-password")" /><ValidationMessage For="() => _m.Password" /></label>
+        @if (Mode == "cai-dat") { <label class="check"><InputCheckbox @bind-Value="_m.CreateSampleData" /> Tạo chợ mẫu và hai quầy mẫu để thử</label> }
+        <button class="main" disabled="@Busy">@Title</button>
+    </EditForm>
+    @if (Mode == "dang-nhap") { <p>Chưa có tài khoản? <a href="@("dang-ky" + new Uri(Nav.Uri).Query)">Đăng ký</a></p> }
+    else if (Mode == "dang-ky") { <p>Đã có tài khoản? <a href="@("dang-nhap" + new Uri(Nav.Uri).Query)">Đăng nhập</a></p> }
+</section>
+@code {
+    [SupplyParameterFromQuery(Name = "ve")] public string? Back { get; set; }
+    SetupRequest _m = new() { CreateSampleData = true };
+    string Mode => Nav.ToBaseRelativePath(Nav.Uri).Split('?')[0];
+    string Title => Mode switch { "dang-ky" => "Đăng ký", "cai-dat" => "Cài đặt lần đầu", _ => "Đăng nhập" };
+    protected override void OnParametersSet() { if (Mode == "dang-nhap") _m.FullName = "-"; else if (_m.FullName == "-") _m.FullName = ""; }
+    async Task Submit()
+    {
+        var ok = await Run(() => Mode switch
+        {
+            "dang-ky" => Api.SignIn("register", new RegisterRequest { FullName = _m.FullName, Phone = _m.Phone, Password = _m.Password }),
+            "cai-dat" => Api.SignIn("setup", _m),
+            _ => Api.SignIn("login", new LoginRequest { Phone = _m.Phone, Password = _m.Password })
+        });
+        // Chỉ quay về trang trong cùng hệ thống.
+        if (ok) Nav.NavigateTo(Back is { Length: > 0 } b && Uri.IsWellFormedUriString(b, UriKind.Relative) && !b.StartsWith('/') && !b.StartsWith('\\') ? b : Mode == "cai-dat" ? "ban-hang" : "");
+    }
+}

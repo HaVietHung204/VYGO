@@ -1,0 +1,60 @@
+@page "/"
+@page "/quay-hang/{StallId:guid}"
+@inherits PageBase
+<PageTitle>Đi chợ</PageTitle>
+@if (StallId is not null && _stall is not null)
+{
+    <p><a href="">← Tất cả hàng trong chợ</a></p>
+    <h1>@_stall.Name</h1>
+    <p>Quầy <b>@_stall.Code</b>@(_stall.Zone.Length > 0 ? ", " + _stall.Zone : ""). @(_stall.IsOpen ? "Đang mở bán." : "Đang nghỉ.") @_stall.Description</p>
+}
+else if (StallId is null)
+{
+    <h1>Hôm nay mua gì?</h1>
+    @if (_markets.Count > 1)
+    {
+        <label>Chợ <select @onchange="PickMarket">@foreach (var m in _markets) { <option value="@m.Id" selected="@(m.Id == _market)">@m.Name</option> }</select></label>
+    }
+    <form class="search" @onsubmit="Search" @onsubmit:preventDefault><input type="search" placeholder="Tìm món, gõ không dấu cũng được" aria-label="Tìm món" @bind="_q" /><button class="main">Tìm</button></form>
+    <div class="chips"><button class="@(_cat is null ? "on" : "")" @onclick="() => PickCategory(null)">Tất cả</button>@foreach (var c in _cats) { <button class="@(_cat == c.Id ? "on" : "")" @onclick="() => PickCategory(c.Id)">@c.Name</button> }</div>
+}
+@if (_loaded && _items.Count == 0) { <p class="empty">@(_markets.Count == 0 ? "Chưa có chợ nào hoạt động." : "Chưa có món phù hợp.")</p> }
+<ul class="goods">
+    @foreach (var p in _items)
+    {
+        <li class="@(p.Availability == Availability.OutOfStock ? "out" : "")">
+            @if (p.ImageUrl is not null) { <img src="@p.ImageUrl" alt="" loading="lazy" /> }
+            <div><b>@p.Name</b>@if (StallId is null) { <a href="@($"quay-hang/{p.StallId}")">@p.StallCode, @p.StallName</a> }<small>@p.Availability.Name(). Giá báo @Ago(p.PriceUpdatedAt)</small></div>
+            <span class="price">@Texts.Money(p.Price)<small>/@p.Unit.Name()</small></span>
+        </li>
+    }
+</ul>
+@if (_items.Count < _total) { <button @onclick="More" disabled="@Busy">Xem thêm</button> }
+@code {
+    [Parameter] public Guid? StallId { get; set; }
+    StallDto? _stall; List<MarketDto> _markets = []; List<CategoryDto> _cats = []; List<ProductDto> _items = [];
+    Guid? _market, _cat; string _q = ""; int _page, _total; bool _loaded;
+
+    protected override Task OnParametersSetAsync() => Run(async () =>
+    {
+        _items = []; _total = 0; _loaded = false;
+        if (StallId is not null) { _stall = await Api.Get<StallDto>($"stalls/{StallId}"); _items = await Api.Get<List<ProductDto>>($"stalls/{StallId}/products"); }
+        else
+        {
+            if (_cats.Count == 0) { _markets = await Api.Get<List<MarketDto>>("markets"); _cats = await Api.Get<List<CategoryDto>>("catalog/categories"); _market = _markets.FirstOrDefault(m => m.IsActive)?.Id; }
+            await Load(1);
+        }
+        _loaded = true;
+    });
+    async Task Load(int page)
+    {
+        if (_market is null) return;
+        var r = await Api.Get<Page<ProductDto>>($"markets/{_market}/products?page={page}&q={Uri.EscapeDataString(_q)}{(_cat is null ? "" : "&categoryId=" + _cat)}");
+        _items = page == 1 ? [.. r.Items] : [.. _items, .. r.Items]; _page = page; _total = r.Total;
+    }
+    Task Search() => Run(() => Load(1));
+    Task More() => Run(() => Load(_page + 1));
+    Task PickCategory(Guid? id) { _cat = id; return Search(); }
+    Task PickMarket(ChangeEventArgs e) { _market = Guid.Parse(e.Value!.ToString()!); return Search(); }
+    static string Ago(DateTime t) { var d = DateTime.UtcNow - t; return d.TotalMinutes < 60 ? "vừa xong" : d.TotalHours < 24 ? $"{(int)d.TotalHours} giờ trước" : $"{(int)d.TotalDays} ngày trước"; }
+}

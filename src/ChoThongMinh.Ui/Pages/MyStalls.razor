@@ -1,0 +1,30 @@
+@page "/ban-hang"
+@inherits PageBase
+<PageTitle>Bán hàng</PageTitle>
+@if (Api.User is not null)
+{
+    <h1>Quầy của tôi</h1>
+    @if (_loaded && _stalls.Count == 0) { <p class="empty">Bạn chưa có quầy nào. Đăng ký quầy bên dưới, ban quản lý chợ duyệt xong là bán được.</p> }
+    <ul class="cards">@foreach (var s in _stalls) { <li><a href="@($"ban-hang/{s.Id}")"><b>@s.Name</b><span>@s.MarketName, quầy @s.Code</span><em class="st-@s.Status">@s.Status.Name()</em></a></li> }</ul>
+    <details open="@(_loaded && _stalls.Count == 0)"><summary>Đăng ký quầy mới</summary>
+        @if (_markets.Count == 0) { <p>Chưa có chợ nào để đăng ký.</p> }
+        else
+        {
+            <label>Chợ <select @bind="_market">@foreach (var m in _markets) { <option value="@m.Id">@m.Name</option> }</select></label>
+            <StallForm Model="_new" OnSave="Register" Action="Gửi đăng ký" />
+        }
+    </details>
+}
+@code {
+    List<StallDto> _stalls = []; List<MarketDto> _markets = []; Guid _market; SaveStallRequest _new = new(); bool _loaded;
+    protected override Task OnInitializedAsync() => NeedLogin() ? Task.CompletedTask : Run(async () =>
+    {
+        _stalls = await Api.Get<List<StallDto>>("me/stalls"); _markets = (await Api.Get<List<MarketDto>>("markets")).Where(m => m.IsActive).ToList();
+        _market = _markets.FirstOrDefault()?.Id ?? default; _loaded = true;
+    });
+    async Task Register()
+    {
+        StallDetailDto? s = null;
+        if (await Run(async () => { s = await Api.Post<StallDetailDto>($"markets/{_market}/stalls", _new); await Api.Reload(); }, "Đã gửi đăng ký")) Nav.NavigateTo($"ban-hang/{s!.Stall.Id}");
+    }
+}

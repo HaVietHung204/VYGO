@@ -1,0 +1,24 @@
+@inherits PageBase
+<EditForm Model="Model" OnValidSubmit="@(async () => { Busy = true; await OnSave.InvokeAsync(); Busy = false; })">
+    <DataAnnotationsValidator />
+    <div class="cols">
+        <label>Tên quầy <InputText @bind-Value="Model.Name" placeholder="Rau củ Cô Ba" /><ValidationMessage For="() => Model.Name" /></label>
+        <label>Số quầy <InputText @bind-Value="Model.Code" placeholder="A01" /><ValidationMessage For="() => Model.Code" /></label>
+        <label>Khu vực, dãy <InputText @bind-Value="Model.Zone" /></label>
+        <label>Điện thoại quầy <InputText @bind-Value="Model.Phone" type="tel" /></label>
+    </div>
+    <label>Giới thiệu ngắn <InputTextArea @bind-Value="Model.Description" rows="2" /></label>
+    <h3>Tài khoản nhận tiền</h3>
+    <p class="hint">Dùng để tạo mã QR chuyển khoản. Khách trả thẳng vào tài khoản này.</p>
+    <div class="cols">
+        <label>Mã ngân hàng <InputText @bind-Value="Model.BankCode" placeholder="VCB" /></label>
+        <label>Số tài khoản <InputText @bind-Value="Model.BankAccount" /><ValidationMessage For="() => Model.BankAccount" /></label>
+        <label>Tên chủ tài khoản <InputText @bind-Value="Model.BankAccountName" /></label>
+    </div>
+    <button class="main" disabled="@Busy">@Action</button>
+</EditForm>
+@code {
+    [Parameter, EditorRequired] public SaveStallRequest Model { get; set; } = null!;
+    [Parameter] public EventCallback OnSave { get; set; }
+    [Parameter] public string Action { get; set; } = "Lưu";
+}

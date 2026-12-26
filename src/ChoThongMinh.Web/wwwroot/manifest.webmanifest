@@ -1,0 +1,2 @@
+{ "name": "Chợ thông minh", "short_name": "Chợ", "lang": "vi", "start_url": "/", "display": "standalone", "background_color": "#ffffff", "theme_color": "#1f4fa3",
+  "icons": [{ "src": "icon-192.png", "sizes": "192x192", "type": "image/png" }] }
