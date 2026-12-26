@@ -39,8 +39,8 @@
                         else { <small>Đặt hàng lên cân, AI sẽ đoán món. Nút số % là độ giống với ảnh đã học.</small> }
                         @if (_analysis is { } z)
                         {
-                            @if (z.ProductId is { } pid && _p?.Id != pid) { <button @onclick="() => Pick(pid)">AI nghĩ là @z.Name</button> }
-                            else if (z.ProductId is null && z.Name != "") { <p class="look warn">Giống @z.Name.ToLower(), quầy chưa có món này.</p> }
+                            @if (z.ProductId is { } pid && _p?.Id != pid) { <button @onclick="() => Pick(pid)">Có thể là @z.Name</button> }
+                            else if (z.ProductId is null && z.Name != "") { <p class="look warn">Trông giống @z.Name.ToLower(), quầy chưa có món này.</p> }
                             <p class="look @(z.Damaged ? "warn" : "")">@(z.Damaged ? "Có dấu hiệu dập, héo. " : "")@(z.Count is { } n ? $"Khoảng {n} cái. " : "")@z.Condition</p>
                         }
                     }
@@ -240,11 +240,16 @@
         finally { _analyzing = false; StateHasChanged(); }
     }
     async Task Snap() => _photo = await _js!.InvokeAsync<byte[]?>("grab", _video);
-    Task ChoosePhoto(InputFileChangeEventArgs e) => Run(async () =>
+    async Task ChoosePhoto(InputFileChangeEventArgs e)
     {
-        var f = await e.File.RequestImageFileAsync("image/jpeg", 1000, 1000);
-        using var ms = new MemoryStream(); await f.OpenReadStream(8 * 1024 * 1024).CopyToAsync(ms); _photo = ms.ToArray();
-    });
+        // Không dùng Run: Run bỏ qua khi trang đang bận, ảnh sẽ mất mà khách không biết.
+        try
+        {
+            var f = await e.File.RequestImageFileAsync("image/jpeg", 1000, 1000);
+            using var ms = new MemoryStream(); await f.OpenReadStream(8 * 1024 * 1024).CopyToAsync(ms); _photo = ms.ToArray();
+        }
+        catch (Exception x) when (x is IOException or JSException) { Toast.Show("Không đọc được ảnh này. Hãy chọn ảnh khác.", true); }
+    }
     async Task Ask()
     {
         if (_asking) return;
