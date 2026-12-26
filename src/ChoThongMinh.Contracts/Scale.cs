@@ -64,3 +64,9 @@ public static class VietQr
         return c;
     }
 }
+
+// ---- Trợ lý AI: hiểu câu nói và ảnh ----
+/// <summary>Bữa ăn AI đề xuất. Giá và tổng tiền do máy chủ tính theo giá thật, không lấy từ AI.</summary>
+public record AssistantReplyDto(string Message, int People, decimal? Budget, IReadOnlyList<string> Avoid, IReadOnlyList<string> Seen, IReadOnlyList<DishDto> Dishes, decimal? Total, string? Note);
+/// <summary>AI đọc ảnh hàng trên cân. ProductId null khi không khớp món nào của quầy.</summary>
+public record PhotoAnalysisDto(Guid? ProductId, string Name, int? Count, string Condition, bool Damaged);

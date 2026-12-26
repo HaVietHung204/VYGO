@@ -34,8 +34,21 @@ Vào **Bán hàng**, chọn quầy, bấm **Mở màn hình cân** (địa chỉ
 - Số kg hiện lấy từ cân giả lập. Có cân thật thì viết một lớp theo giao diện `IScale` (`src/ChoThongMinh.Ui/Services/Scale.cs`) và đăng ký thay `SimulatedScale` trong `src/ChoThongMinh.Web/Program.cs`.
 - Bấm **Bật camera AI** để dùng webcam. AI học theo từng quầy: mỗi lần người bán chọn món rồi thêm vào hóa đơn là một lần dạy. Nên dạy mỗi món từ 3 lần.
 - Lần đầu dùng AI, máy chủ tự tải mô hình DINOv2-small (24 MB) về `App_Data/models`, sau đó chạy ngay trên CPU, không cần mạng.
+- **Phân tích ảnh** và ô **Hỏi AI** dùng thêm mô hình đọc được cả chữ lẫn ảnh, xem mục dưới. Không cài thì cân, nhận diện và gợi ý có sẵn vẫn chạy.
 - Trình duyệt chỉ cho dùng camera ở `localhost` hoặc HTTPS.
 - Nhập ngân hàng và số tài khoản trong **Thông tin quầy** để hiện mã QR. Máy chưa tự biết tiền đã về.
+
+## Trợ lý AI (hiểu câu nói và ảnh)
+
+Chạy ngay trên máy, câu nói và ảnh không gửi ra ngoài.
+
+1. Cài [Ollama](https://ollama.com/download) cho Windows.
+2. Chạy một lần: `ollama pull gemma4:12b` (khoảng 8 GB, vừa card đồ họa 12 GB).
+3. Mở màn hình cân, thẻ **Gợi ý món nấu**.
+
+Đổi mô hình hoặc địa chỉ máy chạy AI ở mục `Ai` trong `src/ChoThongMinh.Api/appsettings.json`.
+
+AI chỉ đề xuất món. Giá, tổng tiền, giới hạn số tiền và danh sách phải tránh do máy chủ kiểm lại.
 
 ## Cấu trúc
 

@@ -51,8 +51,8 @@ public class ProductService(AppDb db, Access access, IFileStore files)
 
     public Task<List<ProductDto>> OfStall(Guid stallId) => Public.Where(p => p.StallId == stallId).OrderBy(p => p.Name).Select(ToDto).ToListAsync();
 
-    public Task<List<ProductDto>> InStock(Guid marketId, List<Guid> catalogIds) => Public.Where(p => p.MarketId == marketId && p.Stall.IsOpen && p.Availability != Availability.OutOfStock
-        && p.CatalogProductId != null && catalogIds.Contains(p.CatalogProductId.Value)).Select(ToDto).ToListAsync();
+    public Task<List<ProductDto>> InStock(Guid marketId) => Public.Where(p => p.MarketId == marketId && p.Stall.IsOpen && p.Availability != Availability.OutOfStock
+        && p.CatalogProductId != null).Select(ToDto).ToListAsync();
 
     // ---- Dành cho quầy ----
     public async Task<List<StallProductDto>> Manage(Guid stallId, bool includeInactive)

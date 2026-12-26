@@ -96,6 +96,16 @@ public static class Endpoints
 
         markets.MapGet("/{id:guid}/dishes", (Guid id, Guid? stallId, int? people, decimal? budget, Guid[]? have, DishService s) => s.Suggest(id, stallId, people ?? 4, budget, have ?? [])).WithTags("Gợi ý món ăn");
 
+        // Biểu mẫu: text và file đều không bắt buộc nhưng phải có ít nhất một.
+        markets.MapPost("/{id:guid}/assistant", async (Guid id, Guid? stallId, [FromQuery] Guid[]? have, HttpRequest q, AssistantService s, CancellationToken ct) =>
+        {
+            if (!q.HasFormContentType) throw AppException.Invalid("bad_request", "Dữ liệu gửi lên không đúng.");
+            var form = await q.ReadFormAsync(ct); var f = form.Files["file"];
+            return await s.Ask(id, stallId, form["text"], f is null ? null : await Bytes(f, ct), have ?? [], ct);
+        }).WithTags("Trợ lý AI").RequireRateLimiting("ai").DisableAntiforgery().WithMetadata(new RequestSizeLimitAttribute(8 * 1024 * 1024));
+        till.MapPost("/analyze", async (Guid id, IFormFile file, AssistantService s, CancellationToken ct) => await s.Analyze(id, await Bytes(file, ct), ct))
+            .WithTags("Trợ lý AI").RequireRateLimiting("ai").DisableAntiforgery().WithMetadata(new RequestSizeLimitAttribute(8 * 1024 * 1024));
+
         var products = api.MapGroup("/products/{id:guid}").WithTags("Sản phẩm, giá, tồn kho");
         products.MapPut("", (Guid id, SaveProductRequest r, ProductService s) => s.Save(null, id, r));
         products.MapPut("/price", async (Guid id, SetPriceRequest r, ProductService s) => { await s.SetPrice(id, r.Price); return Results.NoContent(); });

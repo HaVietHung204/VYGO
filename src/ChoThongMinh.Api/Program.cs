@@ -24,7 +24,10 @@ builder.Services.AddSingleton<IAccessTokenIssuer>(jwt);
 builder.Services.AddSingleton<IFileStore>(new DiskFileStore(filesDir));
 builder.Services.AddScoped<CurrentUser>().AddScoped<Access>().AddScoped<SampleData>().AddScoped<AuthService>().AddScoped<MarketService>()
     .AddScoped<StallService>().AddScoped<CatalogService>().AddScoped<ProductService>().AddScoped<StockService>()
-    .AddScoped<SaleService>().AddScoped<RecognitionService>().AddScoped<DishService>();
+    .AddScoped<SaleService>().AddScoped<RecognitionService>().AddScoped<DishService>().AddScoped<AssistantService>();
+var aiModel = cfg["Ai:Model"] ?? "gemma4:12b";
+builder.Services.AddHttpClient("ollama", c => { c.BaseAddress = new Uri((cfg["Ai:OllamaUrl"] ?? "http://localhost:11434").TrimEnd('/') + "/"); c.Timeout = TimeSpan.FromSeconds(cfg.GetValue("Ai:TimeoutSeconds", 90)); });
+builder.Services.AddScoped<IAssistantModel>(s => new OllamaModel(s.GetRequiredService<IHttpClientFactory>().CreateClient("ollama"), aiModel, s.GetRequiredService<ILogger<OllamaModel>>()));
 builder.Services.AddSingleton<IImageEmbedder>(new DinoEmbedder(Path.Combine(dataDir, "models")));
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o =>
@@ -40,6 +43,7 @@ builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = 429;
     o.AddPolicy("auth", c => RateLimitPartition.GetFixedWindowLimiter(c.Connection.RemoteIpAddress?.ToString() ?? "?", _ => new() { PermitLimit = authLimit, Window = TimeSpan.FromMinutes(1) }));
+    o.AddPolicy("ai", c => RateLimitPartition.GetFixedWindowLimiter(c.Connection.RemoteIpAddress?.ToString() ?? "?", _ => new() { PermitLimit = cfg.GetValue("RateLimit:AiPerMinute", 40), Window = TimeSpan.FromMinutes(1) }));
     o.OnRejected = async (c, ct) => await c.HttpContext.Response.WriteAsJsonAsync(new { status = 429, code = "too_many_requests", detail = "Bạn thao tác quá nhanh. Hãy đợi một phút." }, ct);
 });
 

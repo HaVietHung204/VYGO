@@ -72,6 +72,13 @@ public class Api(HttpClient http)
     public async Task<T> Post<T>(string url, object body) => (await (await Send(HttpMethod.Post, url, () => JsonContent.Create(body))).Content.ReadFromJsonAsync<T>(Json))!;
     public Task Put(string url, object body) => Send(HttpMethod.Put, url, () => JsonContent.Create(body));
     public Task Delete(string url) => Send(HttpMethod.Delete, url, null);
+    /// <summary>Gửi câu nói, ảnh, hoặc cả hai cho trợ lý AI.</summary>
+    public async Task<T> Ask<T>(string url, string text, byte[]? photo) => (await (await Send(HttpMethod.Post, url, () =>
+    {
+        var f = new MultipartFormDataContent { { new StringContent(text), "text" } };
+        if (photo is not null) f.Add(new ByteArrayContent(photo), "file", "anh.jpg");
+        return f;
+    })).Content.ReadFromJsonAsync<T>(Json))!;
     public async Task<T> Upload<T>(string url, byte[] data, string name) => (await (await Send(HttpMethod.Post, url, () => new MultipartFormDataContent { { new ByteArrayContent(data), "file", name } })).Content.ReadFromJsonAsync<T>(Json))!;
     public Task Upload(string url, byte[] data, string name) => Send(HttpMethod.Post, url, () => new MultipartFormDataContent { { new ByteArrayContent(data), "file", name } });
 

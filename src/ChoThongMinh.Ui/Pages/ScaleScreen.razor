@@ -33,9 +33,15 @@
                     @if (_cam)
                     {
                         <button @onclick="Look" disabled="@_looking">@(_looking ? "Đang nhìn…" : "Nhận diện lại")</button>
+                        <button @onclick="() => Analyze(true)" disabled="@_analyzing">@(_analyzing ? "Đang phân tích…" : "Phân tích ảnh")</button>
                         @if (_seen is { Items.Count: > 0 } s) { @foreach (var x in s.Items) { <button class="@(_p?.Id == x.ProductId ? "on" : "")" @onclick="() => Pick(x.ProductId)">@x.Name <small>@Math.Round(x.Similarity * 100)%</small></button> } }
                         else if (_seen is not null) { <small>AI chưa học món nào của quầy. Bạn cứ chọn món rồi thêm vào hóa đơn, AI sẽ tự nhớ.</small> }
                         else { <small>Đặt hàng lên cân, AI sẽ đoán món. Nút số % là độ giống với ảnh đã học.</small> }
+                        @if (_analysis is { } z)
+                        {
+                            @if (z.ProductId is { } pid && _p?.Id != pid) { <button @onclick="() => Pick(pid)">AI nghĩ là @z.Name</button> }
+                            <p class="look @(z.Damaged ? "warn" : "")">@(z.Damaged ? "Có dấu hiệu dập, héo. " : "")@(z.Count is { } n ? $"Khoảng {n} cái. " : "")@z.Condition</p>
+                        }
                     }
                     else { <button @onclick="OpenCamera">Bật camera AI</button><small>@(_camError ?? "Không có camera vẫn bán được, chỉ cần tự chọn món.")</small> }
                 </div>
@@ -61,21 +67,30 @@
             }
             else if (_tab == "nau")
             {
+                <form class="ask" @onsubmit="Ask" @onsubmit:preventDefault>
+                    <input @bind="_ask" @bind:event="oninput" maxlength="500" placeholder="Ví dụ: 4 người, có trẻ nhỏ, 200 nghìn" aria-label="Nói bạn muốn ăn gì" />
+                    <button class="main" disabled="@(_asking || _ask.Trim().Length == 0 && _photo is null)">Hỏi AI</button>
+                    @if (_cam) { <button type="button" @onclick="Snap" disabled="@_asking">Chụp bằng camera</button> }
+                    <label class="file">Gửi ảnh <InputFile OnChange="ChoosePhoto" accept="image/*" disabled="@_asking" /></label>
+                    @if (_photo is not null) { <img src="@($"data:image/jpeg;base64,{Convert.ToBase64String(_photo)}")" alt="Ảnh sẽ gửi" /><button type="button" @onclick="() => _photo = null">Bỏ ảnh</button> }
+                </form>
+                @if (_asking) { <p class="empty" role="status">AI đang xem hàng trong chợ và nghĩ món…</p> }
+                else if (_reply is { } a)
+                {
+                    <div class="answer"><p><b>@a.Message</b></p>
+                        <p class="hint">@a.People người@(a.Budget is { } b ? $", tối đa {Texts.Money(b)}" : "")@(a.Avoid.Count > 0 ? ". Tránh: " + string.Join(", ", a.Avoid) : "")@(a.Seen.Count > 0 ? ". Thấy trong ảnh: " + string.Join(", ", a.Seen) : "")</p>
+                        @if (a.Note is not null) { <p>@a.Note</p> }</div>
+                    @foreach (var d in a.Dishes) { @Dish(d) }
+                    @if (a.Total is { } t && a.Dishes.Count > 0) { <p>Cả bữa khoảng <b>@Texts.Money(t)</b></p> }
+                    <p class="hint">AI có thể nhầm. Khách dị ứng thì hãy hỏi lại người bán trước khi mua.</p>
+                    <button @onclick="() => _reply = null">Xem gợi ý có sẵn</button>
+                }
+                else
+                {
                 <div class="row"><span>Nấu cho</span><button @onclick="() => People(-1)" aria-label="Bớt một người">−</button><b>@_people người</b><button @onclick="() => People(1)" aria-label="Thêm một người">+</button>
                     <button @onclick="@(() => _pad = "budget")">@(_budget is null ? "Đặt số tiền" : "Tối đa " + Texts.Money(_budget.Value))</button></div>
                 @if (_dishes is { Count: 0 }) { <p class="empty">Chưa có món nào hợp với hàng đang bán và số tiền này.</p> }
-                @foreach (var d in _dishes ?? [])
-                {
-                    <details class="dish"><summary><b>@d.Name</b><span>@(d.Cost is { } c ? "khoảng " + Texts.Money(c) : "thiếu nguyên liệu")@(d.Have > 0 ? $", đã có {d.Have}/{d.Items.Count}" : "")</span></summary>
-                        <p>@d.HowTo</p>
-                        <ul class="log">@foreach (var i in d.Items)
-                        {
-                            <li><b>@i.Name</b><span>@Texts.Number(i.Quantity) @i.Unit.Name()@(i.Cost is { } m ? ", " + Texts.Money(m) : "")</span>
-                                @if (i.InBill) { <em class="st-Active">Đã có</em> }
-                                else if (i.Product is null) { <em class="st-Pending">Chợ chưa có</em> }
-                                else if (i.Product.StallId == Id) { <button @onclick="() => { Pick(i.Product.Id); _need = i.Quantity; if (!ByWeight) _count = Math.Max(1, (int)i.Quantity); }">Lấy</button> }
-                                else { <em>Quầy @i.Product.StallCode, @i.Product.StallName</em> }</li>
-                        }</ul></details>
+                @foreach (var d in _dishes ?? []) { @Dish(d) }
                 }
             }
             else
@@ -118,6 +133,19 @@
     @if (_pad is not null) { <NumPad @key="_pad" Title="@(_pad switch { "price" => "Giá bán " + _p!.Name, "count" => "Số lượng", _ => "Khách muốn chi tối đa" })" Suffix="@(_pad == "count" ? _p!.Unit.Name() : "đ")" Done="PadDone" Cancel="@(() => _pad = null)" /> }
 }
 @code {
+    RenderFragment Dish(DishDto d) => @<text>
+                    <details class="dish"><summary><b>@d.Name</b><span>@(d.Cost is { } c ? "khoảng " + Texts.Money(c) : "thiếu nguyên liệu")@(d.Have > 0 ? $", đã có {d.Have}/{d.Items.Count}" : "")</span></summary>
+                        <p>@d.HowTo</p>
+                        <ul class="log">@foreach (var i in d.Items)
+                        {
+                            <li><b>@i.Name</b><span>@Texts.Number(i.Quantity) @i.Unit.Name()@(i.Cost is { } m ? ", " + Texts.Money(m) : "")</span>
+                                @if (i.InBill || _bill.Any(l => l.P.Id == i.Product?.Id)) { <em class="st-Active">Đã có</em> }
+                                else if (i.Product is null) { <em class="st-Pending">Chợ chưa có</em> }
+                                else if (i.Product.StallId == Id) { <button @onclick="() => { Pick(i.Product.Id); _need = i.Quantity; if (!ByWeight) _count = Math.Max(1, (int)i.Quantity); }">Lấy</button> }
+                                else { <em>Quầy @i.Product.StallCode, @i.Product.StallName</em> }</li>
+                        }</ul></details>
+    </text>;
+
     [Parameter] public Guid Id { get; set; }
     static readonly System.Globalization.NumberFormatInfo Comma = new() { NumberDecimalSeparator = "," };
     record Line(ProductDto P, decimal Quantity, decimal Price);
@@ -127,6 +155,7 @@
     readonly List<Line> _bill = []; Guid _request = Guid.CreateVersion7(); PaymentQrDto? _qr; SaleDto? _last; IReadOnlyList<SaleDto>? _sales; Guid? _cancel;
     int _people = 4; decimal? _budget; List<DishDto>? _dishes;
     ElementReference _video; IJSObjectReference? _js; bool _cam, _looking; string? _camError; RecognitionDto? _seen; byte[]? _frame;
+    PhotoAnalysisDto? _analysis; bool _analyzing, _asking; string _ask = ""; byte[]? _photo; AssistantReplyDto? _reply;
 
     ScaleReading R => Scale.Reading;
     bool ByWeight => _p is null || _p.Unit == Unit.Kilogram;
@@ -148,7 +177,7 @@
         if (R.Stable)
         {
             // Nhấc hàng ra là xong lượt cân này. Trừ bì cũng đưa số về 0 nhưng món đang chọn thì giữ.
-            if (R.Net <= 0) { if (ByWeight && (_added || _before.Net > 0 && _before.Tare == R.Tare)) Clear(); _added = false; _seen = null; _frame = null; }
+            if (R.Net <= 0) { if (ByWeight && (_added || _before.Net > 0 && _before.Tare == R.Tare)) Clear(); _added = false; _seen = null; _analysis = null; _frame = null; }
             _before = R;
         }
         StateHasChanged();
@@ -189,9 +218,39 @@
             if (R.Net <= 0) return; // hàng đã nhấc ra trong lúc chờ
             _seen = seen;
             if (_p is null && !_added && _seen.Items.FirstOrDefault() is { Sure: true } best) Pick(best.ProductId);
+            // AI học theo quầy chưa chắc thì nhờ AI đọc ảnh. Nó chậm hơn nên chạy sau.
+            if (_p is null && !_added) _ = Analyze(false);
         }
         catch (ApiException e) { Toast.Show(e.Message, true); }
         finally { _looking = false; }
+    }
+    async Task Analyze(bool asked)
+    {
+        if (_analyzing || _js is null) return;
+        _analyzing = true; StateHasChanged();
+        try
+        {
+            var frame = asked || _frame is null ? await _js.InvokeAsync<byte[]?>("grab", _video) : _frame;
+            if (frame is null) return;
+            var r = await Api.Upload<PhotoAnalysisDto>($"stalls/{Id}/analyze", frame, "can.jpg");
+            if (asked || R.Net > 0 && ReferenceEquals(frame, _frame)) _analysis = r;
+        }
+        catch (ApiException e) { if (asked) Toast.Show(e.Message, true); }
+        finally { _analyzing = false; StateHasChanged(); }
+    }
+    async Task Snap() => _photo = await _js!.InvokeAsync<byte[]?>("grab", _video);
+    Task ChoosePhoto(InputFileChangeEventArgs e) => Run(async () =>
+    {
+        var f = await e.File.RequestImageFileAsync("image/jpeg", 1000, 1000);
+        using var ms = new MemoryStream(); await f.OpenReadStream(8 * 1024 * 1024).CopyToAsync(ms); _photo = ms.ToArray();
+    });
+    async Task Ask()
+    {
+        if (_asking) return;
+        _asking = true;
+        try { _reply = await Api.Ask<AssistantReplyDto>($"markets/{_stall!.MarketId}/assistant?stallId={Id}{string.Concat(_bill.Select(l => l.P.Id).Distinct().Select(i => "&have=" + i))}", _ask, _photo); }
+        catch (ApiException e) { Toast.Show(e.Message, true); }
+        finally { _asking = false; }
     }
     async Task Teach(Guid product, byte[]? frame)
     {
@@ -204,7 +263,7 @@
     Task Pay(PaymentMethod m) => Run(async () =>
     {
         var s = await Api.Post<SaleDto>($"stalls/{Id}/sales", new CreateSaleRequest { RequestId = _request, Payment = m, Items = _bill.Select(l => new SaleLineRequest { ProductId = l.P.Id, Quantity = l.Quantity, UnitPrice = l.Price }).ToList() });
-        _bill.Clear(); Touch(); _qr = null; _last = s; _dishes = null; if (_tab != "mon") await Load();
+        _bill.Clear(); Touch(); _qr = null; _last = s; _dishes = null; _reply = null; _ask = ""; _photo = null; if (_tab != "mon") await Load();
     }, "Đã lưu hóa đơn");
 
     // ---- Các thẻ ----

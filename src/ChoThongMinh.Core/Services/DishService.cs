@@ -30,29 +30,41 @@ public class DishService(AppDb db, ProductService products)
     }.Select(r => r.Split('|')).Select(r => (r[0], r[1], r[2].Split(';').Select(i => i.Split(':')).Select(i => (i[0], decimal.Parse(i[1], System.Globalization.CultureInfo.InvariantCulture))).ToArray())).ToArray();
     public static IEnumerable<string> IngredientNames => Recipes.SelectMany(r => r.Items.Select(i => i.Name)).Distinct();
 
+    /// <summary>Hàng đang bán trong chợ, tra theo tên chuẩn. Gợi ý có sẵn và trợ lý AI cùng tính tiền ở đây.</summary>
+    public class Goods(Dictionary<string, CatalogProduct> catalog, Dictionary<Guid, List<ProductDto>> selling, HashSet<Guid> inBill, Guid? stallId)
+    {
+        ProductDto? Best(CatalogProduct c) => selling.GetValueOrDefault(c.Id)?.OrderByDescending(x => x.StallId == stallId).ThenByDescending(x => x.Unit == c.DefaultUnit).ThenBy(x => x.Price).First();
+        public IEnumerable<(string Name, Unit Unit, decimal Price)> Selling => catalog.Values.OrderBy(c => c.Name).Select(c => (c, p: Best(c))).Where(x => x.p is not null && x.p.Unit == x.c.DefaultUnit).Select(x => (x.c.Name, x.c.DefaultUnit, x.p!.Price));
+        public IEnumerable<string> InBill => catalog.Values.Where(c => inBill.Contains(c.Id)).Select(c => c.Name);
+
+        /// <summary>Làm tròn lượng mua và chặn số vô lý: tối đa nửa ký hoặc 3 cái mỗi người.</summary>
+        public DishItemDto Item(string name, decimal q, int people)
+        {
+            if (!catalog.TryGetValue(name, out var c)) return new(name, q, Unit.Kilogram, false, null, null);
+            q = c.DefaultUnit == Unit.Kilogram ? Math.Clamp(Math.Round(q, 2), 0.01m, people * 0.5m) : Math.Clamp(Math.Ceiling(q), 1, people * 3);
+            var p = Best(c);
+            return new(name, q, c.DefaultUnit, inBill.Contains(c.Id), p, p is not null && p.Unit == c.DefaultUnit ? SaleMath.Amount(q, p.Price) : null);
+        }
+    }
+
+    public async Task<Goods> Load(Guid marketId, Guid? stallId, Guid[] have)
+    {
+        var catalog = await db.CatalogProducts.AsNoTracking().ToDictionaryAsync(c => c.Name);
+        var selling = (await products.InStock(marketId)).GroupBy(p => p.CatalogProductId!.Value).ToDictionary(g => g.Key, g => g.ToList());
+        var inBill = have.Length == 0 ? [] : (await db.StallProducts.Where(p => have.Contains(p.Id) && p.CatalogProductId != null).Select(p => p.CatalogProductId!.Value).ToListAsync()).ToHashSet();
+        return new(catalog, selling, inBill, stallId);
+    }
+
     /// <summary>have: mã sản phẩm của các món đang có trong hóa đơn. stallId: ưu tiên hàng của quầy này.</summary>
     public async Task<List<DishDto>> Suggest(Guid marketId, Guid? stallId, int people, decimal? budget, Guid[] have)
     {
         if (people is < 1 or > 50) throw AppException.Invalid("bad_people", "Số người từ 1 đến 50.");
         if (budget is < 0) throw AppException.Invalid("bad_budget", "Số tiền không hợp lệ.");
-        var names = IngredientNames.ToList();
-        var catalog = await db.CatalogProducts.AsNoTracking().Where(c => names.Contains(c.Name)).ToDictionaryAsync(c => c.Name);
-        var ids = catalog.Values.Select(c => c.Id).ToList();
-        var selling = (await products.InStock(marketId, ids)).GroupBy(p => p.CatalogProductId!.Value).ToDictionary(g => g.Key, g => g.ToList());
-        var inBill = have.Length == 0 ? [] : (await db.StallProducts.Where(p => have.Contains(p.Id) && p.CatalogProductId != null).Select(p => p.CatalogProductId!.Value).ToListAsync()).ToHashSet();
-
+        var goods = await Load(marketId, stallId, have);
         var result = new List<DishDto>();
         foreach (var (name, how, items) in Recipes)
         {
-            var list = new List<DishItemDto>();
-            foreach (var (item, qty) in items)
-            {
-                if (!catalog.TryGetValue(item, out var c)) { list.Add(new(item, qty, Unit.Kilogram, false, null, null)); continue; }
-                var q = qty * people / 4;
-                q = c.DefaultUnit == Unit.Kilogram ? Math.Max(0.01m, Math.Round(q, 2)) : Math.Ceiling(q);
-                var p = selling.GetValueOrDefault(c.Id)?.OrderByDescending(x => x.StallId == stallId).ThenByDescending(x => x.Unit == c.DefaultUnit).ThenBy(x => x.Price).First();
-                list.Add(new(item, q, c.DefaultUnit, inBill.Contains(c.Id), p, p is not null && p.Unit == c.DefaultUnit ? SaleMath.Amount(q, p.Price) : null));
-            }
+            var list = items.Select(i => goods.Item(i.Name, i.Qty * people / 4, people)).ToList();
             // Món có nguyên liệu không ai bán thì bỏ, trừ khi khách đã có một phần trong hóa đơn.
             var got = list.Count(i => i.InBill);
             if (got == 0 && list.Any(i => i.Product is null)) continue;
