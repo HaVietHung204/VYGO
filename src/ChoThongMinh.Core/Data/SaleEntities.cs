@@ -31,6 +31,8 @@ public class SaleItem : Entity
     public decimal Quantity { get; set; }
     public decimal UnitPrice { get; set; }
     public decimal Amount { get; set; }
+    /// <summary>Camera thấy món khác nhưng người bán vẫn giữ món đã chọn.</summary>
+    public string? SeenAs { get; set; }
     /// <summary>Số đã trừ kho thật, để hủy hóa đơn trả lại đúng.</summary>
     public decimal StockTaken { get; set; }
 }

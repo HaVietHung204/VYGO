@@ -10,7 +10,7 @@ namespace ChoThongMinh.Core.Services;
 public class SaleService(AppDb db, Access access, StockService stock)
 {
     static readonly System.Linq.Expressions.Expression<Func<Sale, SaleDto>> ToDto = s => new SaleDto(s.Id, s.Number, s.CreatedAt, s.Payment, s.Status, s.Total, s.CreatedBy.FullName,
-        s.Items.OrderBy(i => i.Position).Select(i => new SaleItemDto(i.StallProductId, i.Name, i.Unit, i.Quantity, i.UnitPrice, i.Amount)).ToList());
+        s.Items.OrderBy(i => i.Position).Select(i => new SaleItemDto(i.StallProductId, i.Name, i.Unit, i.Quantity, i.UnitPrice, i.Amount, i.SeenAs)).ToList());
 
     public async Task<SaleDto> Create(Guid stallId, CreateSaleRequest r)
     {
@@ -32,6 +32,8 @@ public class SaleService(AppDb db, Access access, StockService stock)
             Number = (await db.Sales.Where(s => s.StallId == stallId).MaxAsync(s => (int?)s.Number) ?? 0) + 1
         };
         db.Sales.Add(sale);
+        var seen = r.Items.Where(i => i.SeenProductId is not null && i.SeenProductId != i.ProductId).Select(i => i.SeenProductId!.Value).Distinct().ToList();
+        var seenNames = seen.Count == 0 ? [] : await db.StallProducts.Where(p => p.StallId == stallId && seen.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.Name);
         var left = products.Values.ToDictionary(p => p.Id, p => p.Quantity);
         foreach (var i in r.Items)
         {
@@ -40,7 +42,7 @@ public class SaleService(AppDb db, Access access, StockService stock)
             // Hàng đã nằm trên cân thì vẫn bán được dù sổ kho ghi thiếu; chỉ trừ tới 0.
             var take = p.StockMode == StockMode.Quantity ? Math.Min(i.Quantity, left[p.Id]) : 0;
             if (take > 0) { await stock.Apply(p.Id, new() { Type = StockMovementType.Sale, Quantity = take, Note = $"Hóa đơn {sale.Number}" }); left[p.Id] -= take; }
-            sale.Items.Add(new() { SaleId = sale.Id, StallProductId = p.Id, Position = sale.Items.Count, Name = p.Name, Unit = p.Unit, Quantity = i.Quantity, UnitPrice = i.UnitPrice, Amount = SaleMath.Amount(i.Quantity, i.UnitPrice), StockTaken = take });
+            sale.Items.Add(new() { SaleId = sale.Id, StallProductId = p.Id, Position = sale.Items.Count, Name = p.Name, Unit = p.Unit, Quantity = i.Quantity, UnitPrice = i.UnitPrice, Amount = SaleMath.Amount(i.Quantity, i.UnitPrice), StockTaken = take, SeenAs = i.SeenProductId is { } sid && sid != p.Id ? seenNames.GetValueOrDefault(sid) : null });
         }
         sale.Total = sale.Items.Sum(i => i.Amount);
         if (r.OrderPartId is { } partId)

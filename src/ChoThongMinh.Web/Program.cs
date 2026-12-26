@@ -7,5 +7,5 @@ var builder = WebAssemblyHostBuilder.CreateDefault(args);
 builder.RootComponents.Add<App>("#app");
 builder.RootComponents.Add<HeadOutlet>("head::after");
 builder.Services.AddScoped(_ => new HttpClient { BaseAddress = new Uri(builder.HostEnvironment.BaseAddress), Timeout = TimeSpan.FromMinutes(5) });
-builder.Services.AddScoped<Api>().AddScoped<Toasts>().AddScoped<Cart>().AddScoped<IScale, SimulatedScale>();
+builder.Services.AddScoped<Api>().AddScoped<Toasts>().AddScoped<Cart>().AddScoped<Speaker>().AddScoped<ScaleSwitch>().AddScoped<IScale>(s => s.GetRequiredService<ScaleSwitch>());
 await builder.Build().RunAsync();

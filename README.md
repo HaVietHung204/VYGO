@@ -31,12 +31,25 @@ Mật khẩu `cho_dev_local` chỉ dùng trên máy lập trình. Khi đưa lên
 
 Vào **Bán hàng**, chọn quầy, bấm **Mở màn hình cân** (địa chỉ `/can/{mã quầy}`). Bấm F11 để xem toàn màn hình.
 
-- Số kg hiện lấy từ cân giả lập. Có cân thật thì viết một lớp theo giao diện `IScale` (`src/ChoThongMinh.Ui/Services/Scale.cs`) và đăng ký thay `SimulatedScale` trong `src/ChoThongMinh.Web/Program.cs`.
+- Lúc đầu số kg lấy từ cân giả lập. Có cân thật thì xem mục **Nối cân thật**.
+- **Chống cân nhầm món:** camera chắc chắn là món khác thì cân hỏi lại. Người bán vẫn giữ món đã chọn thì thẻ **Đã bán** ghi lại. Chỉ cảnh báo với món đã dạy.
+- **Đọc to:** bấm nút ở góc trên. Máy phải có giọng đọc tiếng Việt; Windows thêm trong phần cài đặt ngôn ngữ và giọng nói.
 - Bấm **Bật camera AI** để dùng webcam. AI học theo từng quầy: mỗi lần người bán chọn món rồi thêm vào hóa đơn là một lần dạy. Nên dạy mỗi món từ 3 lần.
 - Lần đầu dùng AI, máy chủ tự tải mô hình DINOv2-small (24 MB) về `App_Data/models`, sau đó chạy ngay trên CPU, không cần mạng.
 - **Phân tích ảnh** và ô **Hỏi AI** dùng thêm mô hình đọc được cả chữ lẫn ảnh, xem mục dưới. Không cài thì cân, nhận diện và gợi ý có sẵn vẫn chạy.
 - Trình duyệt chỉ cho dùng camera ở `localhost` hoặc HTTPS.
 - Nhập ngân hàng và số tài khoản trong **Thông tin quầy** để hiện mã QR. Máy chưa tự biết tiền đã về.
+
+## Nối cân thật
+
+1. Cắm cân vào máy, xem tên cổng trong Device Manager, mục **Ports**.
+2. Sửa `src/ChoThongMinh.ScaleAgent/scale.json`: tên cổng, tốc độ và các số khác theo tài liệu của cân.
+3. Chạy `dotnet run --project src/ChoThongMinh.ScaleAgent`, mở http://localhost:5081 để xem cân gửi gì.
+4. Trên màn hình cân bấm **Dùng cân thật**.
+
+Mất kết nối, cân ngừng gửi số hoặc quá tải thì màn hình báo ngay và không cho thêm món bán theo cân.
+
+Chưa có cân vẫn thử được: tạo một cặp cổng COM ảo (ví dụ bằng com0com), chạy `dotnet run --project src/ChoThongMinh.ScaleAgent -- --fake COM5` để giả làm cân, còn `scale.json` đặt cổng kia.
 
 ## Trợ lý AI (hiểu câu nói và ảnh)
 
@@ -65,9 +78,11 @@ AI chỉ đề xuất món. Giá, tổng tiền, giới hạn số tiền và da
 | `src/ChoThongMinh.Contracts` | Dữ liệu gửi nhận, dùng chung cho máy chủ, web và app sau này |
 | `src/ChoThongMinh.Core` | Bảng dữ liệu, nghiệp vụ, phân quyền |
 | `src/ChoThongMinh.Api` | API `/api/v1` |
+| `src/ChoThongMinh.ScaleAgent` | Chương trình đọc cân thật qua cổng COM, chạy trên máy gắn cân |
 | `src/ChoThongMinh.Ui` | Giao diện dùng chung (web bây giờ, .NET MAUI sau này) |
 | `src/ChoThongMinh.Web` | Vỏ chạy trên trình duyệt |
 | `tests/ChoThongMinh.Tests` | Kiểm thử trên MySQL thật, tự tạo và xóa cơ sở dữ liệu tạm |
+| `docs/ke-hoach-san-pham.md` | Ý tưởng, thứ tự làm và trạng thái |
 | `docs` | Tài liệu phân tích tổng thể. Phần công nghệ trong đó đề xuất NestJS/PostgreSQL; mã nguồn này dùng C#/MySQL |
 
 ## API cho app

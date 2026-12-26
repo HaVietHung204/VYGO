@@ -495,6 +495,10 @@ namespace ChoThongMinh.Core.Data.Migrations
                     b.Property<Guid>("SaleId")
                         .HasColumnType("char(36)");
 
+                    b.Property<string>("SeenAs")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
                     b.Property<Guid>("StallProductId")
                         .HasColumnType("char(36)");
 

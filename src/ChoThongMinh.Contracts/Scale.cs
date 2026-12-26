@@ -19,15 +19,18 @@ public class SaleLineRequest
     [Range(0.001, 100_000, ErrorMessage = "Số lượng phải lớn hơn 0.")] public decimal Quantity { get; set; }
     /// <summary>Giá bán thực tế, có thể khác giá niêm yết khi người bán bớt cho khách.</summary>
     [Range(0, 1_000_000_000, ErrorMessage = "Giá không hợp lệ.")] public decimal UnitPrice { get; set; }
+    /// <summary>Món camera chắc chắn nhìn thấy khi nó khác món người bán chọn. Hóa đơn ghi lại để chủ quầy xem.</summary>
+    public Guid? SeenProductId { get; set; }
 }
 public record SaleDto(Guid Id, int Number, DateTime At, PaymentMethod Payment, SaleStatus Status, decimal Total, string By, IReadOnlyList<SaleItemDto> Items);
-public record SaleItemDto(Guid ProductId, string Name, Unit Unit, decimal Quantity, decimal UnitPrice, decimal Amount);
+public record SaleItemDto(Guid ProductId, string Name, Unit Unit, decimal Quantity, decimal UnitPrice, decimal Amount, string? SeenAs);
 public record PaymentQrDto(string Payload, string Svg, string BankName, string Account, string AccountName, decimal Amount, string Note);
 
 // ---- AI nhận diện món ----
 /// <summary>Similarity từ 0 đến 1. Sure = đủ chắc để chọn sẵn; người bán vẫn là người xác nhận.</summary>
 public record RecognizedDto(Guid ProductId, string Name, double Similarity, bool Sure);
-public record RecognitionDto(IReadOnlyList<RecognizedDto> Items, int LearnedProducts);
+/// <summary>Learned: các món quầy đã dạy. Món chưa dạy thì AI hay nhầm sang món gần giống, nên không dùng để cảnh báo.</summary>
+public record RecognitionDto(IReadOnlyList<RecognizedDto> Items, int LearnedProducts, IReadOnlyList<Guid> Learned);
 
 // ---- Gợi ý món ăn ----
 public record DishDto(string Name, string HowTo, int People, decimal? Cost, int Have, IReadOnlyList<DishItemDto> Items);

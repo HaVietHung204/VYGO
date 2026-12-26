@@ -3,6 +3,7 @@
     <Project Path="src/ChoThongMinh.Api/ChoThongMinh.Api.csproj" />
     <Project Path="src/ChoThongMinh.Contracts/ChoThongMinh.Contracts.csproj" />
     <Project Path="src/ChoThongMinh.Core/ChoThongMinh.Core.csproj" />
+    <Project Path="src/ChoThongMinh.ScaleAgent/ChoThongMinh.ScaleAgent.csproj" />
     <Project Path="src/ChoThongMinh.Ui/ChoThongMinh.Ui.csproj" />
     <Project Path="src/ChoThongMinh.Web/ChoThongMinh.Web.csproj" />
   </Folder>

@@ -58,3 +58,4 @@ main.kiosk{max-width:none;padding:0}
 .qty{display:flex;align-items:center;gap:8px;white-space:nowrap}.qty button{width:48px;padding:0;font-size:20px}.qty b{min-width:64px;text-align:center}.goods li:has(.qty,button){flex-wrap:wrap}.goods li>.qty{flex:none;display:flex}.goods li>div:first-of-type:not(.qty){flex:1 1 180px}
 .part{border:1px solid var(--line);border-radius:10px;padding:12px 16px;margin:12px 0}.part h2{margin:0}.part.on{border:2px solid var(--blue)}.part p{margin:4px 0}.ps-New{color:var(--warn)}.ps-Packed{color:var(--blue)}.ps-Paid{color:var(--ok)}.ps-Rejected,.ps-Cancelled{color:var(--red)}
 .tabs button{padding:6px 11px}@media(max-width:700px){nav a{padding:12px 7px;font-size:15px}}
+button.slim{min-height:44px;padding:4px 12px;font-size:15px}.wrong{border:2px solid #ffc97a;border-radius:8px;padding:10px 12px}.wrong p{margin:0 0 8px}.wrong button{flex:1 1 130px}.seen{display:block;color:var(--red);font-weight:600}

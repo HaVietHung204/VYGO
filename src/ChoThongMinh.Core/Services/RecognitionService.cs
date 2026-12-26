@@ -93,14 +93,14 @@ public class RecognitionService(AppDb db, Access access, IImageEmbedder ai)
         await access.RequireMember(stallId);
         var samples = await db.ProductSamples.AsNoTracking().Where(s => s.StallId == stallId && s.Model == ai.Model && s.StallProduct.IsActive)
             .Select(s => new { s.StallProductId, s.StallProduct.Name, s.Vector }).ToListAsync(ct);
-        if (samples.Count == 0) return new([], 0);
+        if (samples.Count == 0) return new([], 0, []);
         var v = await ai.Embed(image, ct);
         // Trung bình 3 ảnh giống nhất để một ảnh dạy nhầm không kéo sai kết quả.
         var ranked = samples.GroupBy(s => (s.StallProductId, s.Name))
             .Select(g => (g.Key, Score: g.Select(s => Dot(v, MemoryMarshal.Cast<byte, float>(s.Vector))).OrderDescending().Take(3).Average())).OrderByDescending(x => x.Score).ToList();
         var top = ranked.Take(3).Select((x, i) => new RecognizedDto(x.Key.StallProductId, x.Key.Name, Math.Round(Math.Clamp(x.Score, 0, 1), 3),
             i == 0 && x.Score >= SureAt && (ranked.Count == 1 || x.Score - ranked[1].Score >= SureGap))).ToList();
-        return new(top, ranked.Count);
+        return new(top, ranked.Count, ranked.Select(x => x.Key.StallProductId).ToList());
     }
 
     static double Dot(ReadOnlySpan<float> a, ReadOnlySpan<float> b) { if (a.Length != b.Length) return 0; double s = 0; for (var i = 0; i < a.Length; i++) s += a[i] * b[i]; return s; }

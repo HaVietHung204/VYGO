@@ -1,19 +1,20 @@
 @page "/can/{Id:guid}"
 @inherits PageBase
 @implements IAsyncDisposable
-@inject IScale Scale
+@inject ScaleSwitch Scale
+@inject Speaker Speaker
 @inject IJSRuntime Js
 <PageTitle>Cân @_stall?.Name</PageTitle>
 @if (_stall is not null)
 {
     <div class="till">
         <section class="weigh" aria-label="Số cân">
-            <div class="till-top"><b>@_stall.Name</b><a href="@($"ban-hang/{Id}")">Thoát</a></div>
-            <div class="kg @(ByWeight ? "" : "dim")"><output>@R.Net.ToString("0.000", Comma)</output><span>kg</span></div>
-            <div class="till-top"><span class="@(R.Stable ? "still" : "moving")">@(R.Stable ? "Số đã đứng" : "Đang cân…")@(R.Tare > 0 ? $", đã trừ bì {R.Tare.ToString("0.000", Comma)}" : "")</span><button @onclick="Scale.Tare" disabled="@(!R.Stable)">Trừ bì</button></div>
+            <div class="till-top"><b>@_stall.Name</b><button class="slim" @onclick="ToggleVoice" aria-pressed="@(Speaker.On ? "true" : "false")">Đọc to: @(Speaker.On ? "bật" : "tắt")</button><a href="@($"ban-hang/{Id}")">Thoát</a></div>
+            <div class="kg @(ByWeight ? "" : "dim")"><output>@(R.Error is null ? R.Net.ToString("0.000", Comma) : "–,–––")</output><span>kg</span></div>
+            <div class="till-top"><span class="@(R.Stable ? "still" : "moving")" role="status">@(R.Error ?? (R.Stable ? "Số đã đứng" : "Đang cân…"))@(R.Tare > 0 ? $", đã trừ bì {R.Tare.ToString("0.000", Comma)}" : "")</span><button @onclick="Scale.Tare" disabled="@(!R.Stable)">Trừ bì</button></div>
 
             <div class="item">
-                @if (_p is null) { <p class="big">@(R.Net > 0 ? "Chọn món ở bên cạnh" : "Đặt hàng lên cân")</p> }
+                @if (_p is null) { <p class="big">@(!R.Empty && R.Error is null ? "Chọn món ở bên cạnh" : "Đặt hàng lên cân")</p> }
                 else
                 {
                     <p class="big">@_p.Name</p>
@@ -24,7 +25,14 @@
                     @if (_need is { } n) { <p>@(_order is null ? "Món đang nấu cần khoảng" : "Khách đặt") <b>@Texts.Number(n) @_p.Unit.Name()</b></p> }
                 }
                 <div class="amount">@Texts.Money(_p is null ? 0 : SaleMath.Amount(Quantity, _price))</div>
+                @if (Wrong is { } w)
+                {
+                    <div class="wrong" role="alert"><p>Camera thấy giống <b>@w.Name</b>, nhưng bạn đang chọn <b>@_p!.Name</b>.</p>
+                        <div class="row"><button @onclick="() => Pick(w.ProductId)">Đổi sang @w.Name</button><button @onclick="() => { _keep = w.ProductId; }">Vẫn là @_p.Name</button></div></div>
+                }
+                else {
                 <button class="main add" @onclick="Add" disabled="@(!CanAdd)">@(_added && ByWeight && _p is not null ? "Nhấc hàng ra để cân tiếp" : "Thêm vào hóa đơn")</button>
+                }
             </div>
 
             <div class="eye">
@@ -47,12 +55,13 @@
                     else { <button @onclick="OpenCamera">Bật camera AI</button><small>@(_camError ?? "Không có camera vẫn bán được, chỉ cần tự chọn món.")</small> }
                 </div>
             </div>
-            @if (Scale is SimulatedScale sim)
+            @if (Scale.Simulated is { } sim)
             {
                 <div class="sim"><label>Cân giả lập, kéo để đặt hàng lên
                     <input type="range" min="0" max="5" step="0.005" value="@sim.Target.ToString(System.Globalization.CultureInfo.InvariantCulture)" @onchange="@(e => _ = sim.Put(decimal.Parse(e.Value!.ToString()!, System.Globalization.CultureInfo.InvariantCulture)))" /></label>
-                    <div class="row">@foreach (var k in new[] { 0m, 0.25m, 0.5m, 1.2m }) { <button @onclick="() => _ = sim.Put(k)">@(k == 0 ? "Nhấc ra" : Texts.Number(k) + " kg")</button> }</div></div>
+                    <div class="row">@foreach (var k in new[] { 0m, 0.25m, 0.5m, 1.2m }) { <button @onclick="() => _ = sim.Put(k)">@(k == 0 ? "Nhấc ra" : Texts.Number(k) + " kg")</button> }</div><button class="slim" @onclick="() => Scale.Use(true)">Dùng cân thật</button></div>
             }
+            else { <div class="sim"><span>Đang dùng cân thật. </span><button class="slim" @onclick="() => Scale.Use(false)" disabled="@(_bill.Count > 0)">Về cân giả lập</button></div> }
         </section>
 
         <section class="choose" aria-label="Chọn món">
@@ -129,7 +138,7 @@
                 else if (_sales is not null) { <p>@_sales.Count(s => s.Status == SaleStatus.Completed) hóa đơn, tổng <b>@Texts.Money(_sales.Where(s => s.Status == SaleStatus.Completed).Sum(s => s.Total))</b></p> }
                 <ul class="log">@foreach (var s in _sales ?? [])
                 {
-                    <li><b>Số @s.Number</b><span>@s.At.ToLocalTime().ToString("HH:mm"), @string.Join(", ", s.Items.Select(i => i.Name))</span><b>@Texts.Money(s.Total)</b>
+                    <li><b>Số @s.Number</b><span>@s.At.ToLocalTime().ToString("HH:mm"), @string.Join(", ", s.Items.Select(i => i.Name))@foreach (var i in s.Items.Where(i => i.SeenAs is not null)) { <small class="seen">Bán @i.Name, camera thấy giống @i.SeenAs</small> }</span><b>@Texts.Money(s.Total)</b>
                         @if (s.Status == SaleStatus.Cancelled) { <em class="st-Rejected">Đã hủy</em> } else if (_cancel == s.Id) { <button class="danger" @onclick="() => Cancel(s)" disabled="@Busy">Chắc chắn hủy</button> } else { <button @onclick="() => _cancel = s.Id">Hủy</button> }</li>
                 }</ul>
             }
@@ -180,10 +189,10 @@
 
     [Parameter] public Guid Id { get; set; }
     static readonly System.Globalization.NumberFormatInfo Comma = new() { NumberDecimalSeparator = "," };
-    record Line(ProductDto P, decimal Quantity, decimal Price);
+    record Line(ProductDto P, decimal Quantity, decimal Price, Guid? Seen = null);
 
     StallDto? _stall; List<ProductDto> _products = []; string _q = "", _tab = "mon"; string? _pad;
-    ProductDto? _p; decimal _price; int _count = 1; decimal? _need; bool _added, _wasStable = true; ScaleReading _before = new(0, 0, true);
+    ProductDto? _p; decimal _price; int _count = 1; decimal? _need; bool _added, _wasStable = true; Guid? _keep; ScaleReading _before = new(0, 0, true);
     readonly List<Line> _bill = []; Guid _request = Guid.CreateVersion7(); PaymentQrDto? _qr; SaleDto? _last; IReadOnlyList<SaleDto>? _sales; Guid? _cancel;
     int _people = 4; decimal? _budget; List<DishDto>? _dishes;
     ElementReference _video; IJSObjectReference? _js; bool _cam, _looking; string? _camError; RecognitionDto? _seen; byte[]? _frame;
@@ -194,7 +203,9 @@
     ScaleReading R => Scale.Reading;
     bool ByWeight => _p is null || _p.Unit == Unit.Kilogram;
     decimal Quantity => ByWeight ? Math.Max(0, R.Net) : _count;
-    bool CanAdd => _p is not null && _qr is null && Quantity > 0 && (!ByWeight || R.Stable && !_added);
+    bool CanAdd => _p is not null && _qr is null && Quantity > 0 && (!ByWeight || R.Stable && !R.Empty && !_added);
+    /// <summary>Camera chắc chắn là món khác. Chỉ hỏi khi rất chắc và món đang chọn đã được dạy: món chưa dạy bị báo nhầm 10/70 khi đo thử.</summary>
+    RecognizedDto? Wrong => _cam && ByWeight && _p is not null && !_added && !R.Empty && _seen?.Items.FirstOrDefault() is { Sure: true } t && t.ProductId != _p.Id && t.ProductId != _keep && _seen.Learned.Contains(_p.Id) ? t : null;
     decimal Total => _bill.Sum(l => SaleMath.Amount(l.Quantity, l.Price));
     IEnumerable<ProductDto> Shown { get { var w = Texts.Searchable(_q).Split(' ', StringSplitOptions.RemoveEmptyEntries); return _products.Where(p => w.All(Texts.Searchable(p.Name).Contains)); } }
 
@@ -202,6 +213,7 @@
     {
         if (NeedLogin()) return;
         Scale.Changed += OnScale;
+        await Scale.Load(); await Speaker.Load();
         await Run(async () => { _products = (await Api.Get<List<StallProductDto>>($"stalls/{Id}/products/manage")).Select(p => p.Product).ToList(); _stall = (await Api.Get<StallDetailDto>($"stalls/{Id}/detail")).Stall; });
         _ = WatchOrders();
     }
@@ -209,15 +221,12 @@
     void OnScale() => InvokeAsync(async () =>
     {
         var settled = R.Stable && !_wasStable; _wasStable = R.Stable;
-        if (R.Stable)
-        {
-            // Nhấc hàng ra là xong lượt cân này. Trừ bì cũng đưa số về 0 nhưng món đang chọn thì giữ.
-            if (R.Net <= 0) { if (ByWeight && (_added || _before.Net > 0 && _before.Tare == R.Tare)) Clear(); _added = false; _seen = null; _analysis = null; _frame = null; }
-            _before = R;
-        }
+        // Nhấc hàng ra là xong lượt cân này, không đợi số đứng vì người bán đổi hàng rất nhanh. Trừ bì cũng đưa số về 0 nhưng món đang chọn thì giữ.
+        if (R.Empty) { if (ByWeight && (_added || !_before.Empty && _before.Tare == R.Tare)) Clear(); _added = false; _seen = null; _keep = null; _analysis = null; _frame = null; }
+        if (R.Empty || R.Stable) _before = R;
         StateHasChanged();
-        // Hàng vừa đứng yên trên cân thì AI tự nhìn, trừ khi người bán đã chọn món.
-        if (settled && R.Net > 0 && _cam && !_added && _p is null) { await Look(); StateHasChanged(); }
+        // Hàng vừa đứng yên trên cân thì AI tự nhìn: chưa chọn món thì chọn giúp, chọn rồi thì đối chiếu.
+        if (settled && !R.Empty && _cam && !_added) { await Look(); StateHasChanged(); }
     });
 
     void Clear() { _p = null; _need = null; _count = 1; }
@@ -225,21 +234,27 @@
 
     async Task Add()
     {
-        if (!CanAdd) return;
-        var p = _p!; _bill.Add(new(p, Quantity, _price)); Touch();
-        if (_cam && ByWeight) _ = Teach(p.Id, _frame);
+        // Bấm nhanh hơn AI nhìn thì đợi nó một chút, tối đa một giây rưỡi.
+        for (var i = 0; _looking && ByWeight && i < 15; i++) await Task.Delay(100);
+        if (!CanAdd || Wrong is not null) return;
+        var p = _p!; var l = new Line(p, Quantity, _price, ByWeight ? _keep : null); _bill.Add(l); Touch();
+        _ = Speaker.Say($"{p.Name}, {Texts.Spoken(l.Quantity, p.Unit)}, {Texts.SpokenMoney(SaleMath.Amount(l.Quantity, l.Price))}");
+        // Đã bị cảnh báo mà vẫn giữ món thì không dạy ảnh này: dạy là lần sau hết cảnh báo.
+        if (_cam && ByWeight && _keep is null) _ = Teach(p.Id, _frame);
         if (ByWeight) _added = true; else Clear();
         if (_tab == "nau") await LoadDishes();
     }
     /// <summary>Hóa đơn thay đổi thì là một yêu cầu mới.</summary>
     void Touch() { _request = Guid.CreateVersion7(); _last = null; }
 
+    async Task ToggleVoice() { if (!await Speaker.Set(!Speaker.On)) Toast.Show("Máy chưa có giọng đọc tiếng Việt. Vào cài đặt ngôn ngữ của máy để thêm, rồi mở lại trình duyệt.", true); }
+
     // ---- Camera và AI ----
     async Task OpenCamera()
     {
         _js ??= await Js.InvokeAsync<IJSObjectReference>("import", "./_content/ChoThongMinh.Ui/camera.js");
         _camError = await _js.InvokeAsync<string?>("start", _video); _cam = _camError is null;
-        if (_cam && R.Net > 0 && _p is null) await Look();
+        if (_cam && !R.Empty && R.Error is null) await Look();
     }
     async Task Look()
     {
@@ -250,7 +265,7 @@
             _frame = await _js.InvokeAsync<byte[]?>("grab", _video);
             if (_frame is null) return;
             var seen = await Api.Upload<RecognitionDto>($"stalls/{Id}/recognize", _frame, "can.jpg");
-            if (R.Net <= 0) return; // hàng đã nhấc ra trong lúc chờ
+            if (R.Empty) return; // hàng đã nhấc ra trong lúc chờ
             _seen = seen;
             if (_p is null && !_added && _seen.Items.FirstOrDefault() is { Sure: true } best) Pick(best.ProductId);
             // AI học theo quầy chưa chắc thì nhờ AI đọc ảnh. Nó chậm hơn nên chạy sau.
@@ -268,7 +283,7 @@
             var frame = asked || _frame is null ? await _js.InvokeAsync<byte[]?>("grab", _video) : _frame;
             if (frame is null) return;
             var r = await Api.Upload<PhotoAnalysisDto>($"stalls/{Id}/analyze", frame, "can.jpg");
-            if (asked || R.Net > 0 && ReferenceEquals(frame, _frame)) _analysis = r;
+            if (asked || !R.Empty && ReferenceEquals(frame, _frame)) _analysis = r;
         }
         catch (ApiException e) { if (asked) Toast.Show(e.Message, true); }
         finally { _analyzing = false; StateHasChanged(); }
@@ -338,7 +353,7 @@
         CloseOrder(); await LoadOrders();
     }, "Đã báo khách: hàng cân xong");
     Task Reject(StallOrderDto o, string why) => Run(async () => { await Api.Post($"stalls/{Id}/orders/{o.Part.Id}/reject", new RejectOrderRequest { Reason = why }); _reject = null; await LoadOrders(); }, "Đã báo khách");
-    List<SaleLineRequest> Lines() => _bill.Select(l => new SaleLineRequest { ProductId = l.P.Id, Quantity = l.Quantity, UnitPrice = l.Price }).ToList();
+    List<SaleLineRequest> Lines() => _bill.Select(l => new SaleLineRequest { ProductId = l.P.Id, Quantity = l.Quantity, UnitPrice = l.Price, SeenProductId = l.Seen }).ToList();
 
     /// <summary>Nguyên liệu quầy này không bán nhưng quầy khác trong chợ có.</summary>
     List<OrderLineRequest> Elsewhere(IEnumerable<DishDto> dishes) => dishes.SelectMany(d => d.Items).Where(i => !i.InBill && i.Cost is not null && i.Product is { } p && p.StallId != Id)
@@ -346,7 +361,7 @@
     Task Place(List<OrderLineRequest> items) => Run(async () => _placed = await Api.Post<OrderDto>("orders", new CreateOrderRequest { RequestId = _placeRequest, MarketId = _stall!.MarketId, AtStallId = Id, Name = $"Khách đặt tại quầy {_stall.Code}", Items = items }), "Đã gửi đơn tới quầy khác");
 
     // ---- Thanh toán ----
-    Task ShowQr() => Run(async () => _qr = await Api.Get<PaymentQrDto>($"stalls/{Id}/payment-qr?amount={Total:0}"));
+    Task ShowQr() => Run(async () => { _qr = await Api.Get<PaymentQrDto>($"stalls/{Id}/payment-qr?amount={Total:0}"); _ = Speaker.Say("Tổng cộng " + Texts.SpokenMoney(Total)); });
     Task Pay(PaymentMethod m) => Run(async () =>
     {
         var s = await Api.Post<SaleDto>($"stalls/{Id}/sales", new CreateSaleRequest { RequestId = _request, OrderPartId = _order?.Part.Id, Payment = m, Items = Lines() });

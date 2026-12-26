@@ -60,6 +60,14 @@ public class ScaleTests(AppFixture app)
     }
 
     [Fact]
+    public async Task Sale_remembers_when_camera_saw_something_else()
+    {
+        var (o, stall) = await app.NewStall(); var (b, other) = await app.NewStall(); var p = (await app.NewProduct(o, stall, "Cà chua")).Product.Id; var q = (await app.NewProduct(o, stall, "Thịt bò")).Product.Id; var x = (await app.NewProduct(b, other, "Của quầy khác")).Product.Id;
+        var r = Bill((p, 1, 1000), (p, 1, 1000), (p, 1, 1000), (p, 1, 1000)); r.Items[0].SeenProductId = q; r.Items[1].SeenProductId = p; r.Items[2].SeenProductId = x;
+        Assert.Equal(["Thịt bò", null, null, null], (await o.Post<SaleDto>($"stalls/{stall}/sales", r)).Items.Select(i => i.SeenAs));
+    }
+
+    [Fact]
     public async Task Concurrent_sales_keep_numbers_and_stock_right()
     {
         var (o, stall) = await app.NewStall(); var a = (await app.NewProduct(o, stall, "A")).Product.Id; var b = (await app.NewProduct(o, stall, "B")).Product.Id;

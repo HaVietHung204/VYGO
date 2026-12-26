@@ -1,0 +1,17 @@
+{
+  // Cổng của cân, ví dụ COM3. Xem trong Device Manager, mục Ports.
+  "Port": "COM3",
+  // Bốn số này phải đúng như tài liệu của cân.
+  "Baud": 9600, "DataBits": 8, "Parity": "None", "StopBits": "One",
+  // Cân chỉ trả lời khi được hỏi thì ghi lệnh hỏi, ví dụ "W\r\n". Cân tự gửi liên tục thì để trống.
+  "Ask": "", "AskEveryMs": 200,
+  // Đơn vị khi cân không ghi kèm, và mức cân lớn nhất.
+  "Unit": "kg", "MaxKg": 30,
+  // Cân không báo "đã đứng" thì coi là đứng khi số không đổi trong chừng này mili giây.
+  "StableMs": 600,
+  // Mẫu đọc riêng cho cân đặc biệt. Nhóm w là số cân; u là đơn vị; s là chữ báo đã đứng; m là chữ báo đang dao động. Để trống thì dùng mẫu chung.
+  "Pattern": "",
+  // Trang web nào được đọc số cân.
+  "Origins": [ "http://localhost:5080" ],
+  "Listen": "http://localhost:5081"
+}

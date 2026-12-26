@@ -30,6 +30,40 @@ public static class Texts
         StockMovementType.Count => "Kiểm kê", _ => "Khách trả"
     };
 
+    static readonly string[] Digits = ["không", "một", "hai", "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín"];
+    /// <summary>Đọc số nguyên thành chữ: 25.000 là "hai mươi lăm nghìn".</summary>
+    public static string Words(long n)
+    {
+        if (n < 0) return "âm " + Words(-n);
+        if (n == 0) return Digits[0];
+        if (n >= 1_000_000_000) return Words(n / 1_000_000_000) + " tỷ" + (n % 1_000_000_000 is > 0 and var r ? " " + Under(r, true) : "");
+        return Under(n, false);
+
+        static string Under(long n, bool full)
+        {
+            var parts = new List<string>();
+            foreach (var (size, name) in new[] { (1_000_000L, " triệu"), (1_000L, " nghìn"), (1L, "") })
+                if (n / size % 1000 is > 0 and var g) parts.Add(Three((int)g, full || parts.Count > 0) + name);
+            return string.Join(' ', parts);
+        }
+        static string Three(int g, bool full)
+        {
+            int h = g / 100, t = g / 10 % 10, u = g % 10; var s = new List<string>();
+            if (h > 0 || full) s.Add(Digits[h] + " trăm");
+            if (t > 1) s.Add(Digits[t] + " mươi"); else if (t == 1) s.Add("mười"); else if (u > 0 && s.Count > 0) s.Add("lẻ");
+            if (u > 0) s.Add(u == 1 && t > 1 ? "mốt" : u == 5 && t > 0 ? "lăm" : Digits[u]);
+            return string.Join(' ', s);
+        }
+    }
+    /// <summary>1,25 kg đọc là "một ký hai trăm năm mươi gam".</summary>
+    public static string Spoken(decimal q, Unit u)
+    {
+        if (u != Unit.Kilogram) return q == decimal.Truncate(q) ? $"{Words((long)q)} {u.Name()}" : $"{Number(q)} {u.Name()}";
+        var g = (long)Math.Round(q * 1000); long kg = g / 1000; g %= 1000;
+        return (kg > 0 || g == 0 ? Words(kg) + " ký" : "") + (kg > 0 && g > 0 ? " " : "") + (g > 0 ? Words(g) + " gam" : "");
+    }
+    public static string SpokenMoney(decimal v) => Words((long)v) + " đồng";
+
     /// <summary>Bỏ dấu và viết thường để tìm "ca chua" vẫn ra "Cà chua".</summary>
     public static string Searchable(string s)
     {
