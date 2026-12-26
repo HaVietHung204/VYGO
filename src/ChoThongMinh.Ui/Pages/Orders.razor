@@ -1,0 +1,60 @@
+@page "/don-hang"
+@page "/don-hang/{Id:guid}"
+@inherits PageBase
+@implements IDisposable
+<PageTitle>Đơn hàng</PageTitle>
+@if (Id is null)
+{
+    <h1>Đơn của tôi</h1>
+    @if (_list is { Count: 0 }) { <p class="empty">Bạn chưa đặt đơn nào. <a href="">Đi chợ</a></p> }
+    <ul class="cards">@foreach (var o in _list ?? []) { <li><a href="@($"don-hang/{o.Id}")"><b>Đơn số @o.Number</b><span>@o.At.ToLocalTime().ToString("HH:mm dd/MM"), @o.Parts.Count quầy, @Texts.Money(o.Total)</span><em>@Summary(o)</em></a></li> }</ul>
+}
+else if (_order is { } o)
+{
+    <p><a href="don-hang">← Đơn của tôi</a></p>
+    <h1>Đơn số @o.Number</h1>
+    <p>@o.MarketName. @o.Name đọc số đơn này cho từng quầy để lấy hàng.@(o.Note == "" ? "" : $" Đã dặn: {o.Note}")</p>
+    @foreach (var p in o.Parts)
+    {
+        <section class="part">
+            <div class="row between"><h2>Quầy @p.StallCode, @p.StallName</h2><em class="ps-@p.Status">@p.Status.Name()</em></div>
+            @if (p.Reason is not null) { <p class="note">Quầy báo: @p.Reason</p> }
+            <ul class="log">@foreach (var i in p.Packed.Count > 0 ? p.Packed : p.Items) { <li><b>@i.Name</b><span>@Texts.Number(i.Quantity) @i.Unit.Name() × @Texts.Number(i.UnitPrice)</span><b>@Texts.Money(i.Amount)</b></li> }</ul>
+            <div class="row between"><span>@(p.Status == OrderPartStatus.New ? "Tạm tính" : "Thành tiền")</span><b>@Texts.Money(p.Total)</b></div>
+            @if (p.Status == OrderPartStatus.New) { <button class="danger" @onclick="() => Cancel(p.Id)" disabled="@Busy">Hủy phần này</button> }
+            else if (p.Status == OrderPartStatus.Packed)
+            {
+                @if (_qr is { } q && _qrPart == p.Id) { <div class="qr">@((MarkupString)q.Svg)</div><p>@q.BankName, @q.Account@(q.AccountName == "" ? "" : ", " + q.AccountName). Quầy thấy tiền về sẽ xác nhận.</p> }
+                else { <button class="main" @onclick="() => ShowQr(p.Id)" disabled="@Busy">Hiện mã QR để trả tiền</button> }
+            }
+        </section>
+    }
+    <div class="total"><small>Cả đơn</small>@Texts.Money(o.Total)</div>
+}
+@code {
+    [Parameter] public Guid? Id { get; set; }
+    IReadOnlyList<OrderDto>? _list; OrderDto? _order; PaymentQrDto? _qr; Guid _qrPart; readonly CancellationTokenSource _stop = new();
+
+    protected override void OnInitialized() { if (!NeedLogin()) _ = Watch(); }
+    protected override async Task OnParametersSetAsync() { if (Api.User is null) return; _order = null; _qr = null; await Run(Load); }
+    async Task Load() { if (Id is null) _list = (await Api.Get<Page<OrderDto>>("orders?size=50")).Items; else Show(await Api.Get<OrderDto>($"orders/{Id}")); }
+    void Show(OrderDto o)
+    {
+        // Quầy cân lại thì số tiền đổi, mã QR cũ không còn đúng.
+        if (_qr is not null && o.Parts.FirstOrDefault(p => p.Id == _qrPart) is var p && (p?.Status != OrderPartStatus.Packed || p.Total != _qr.Amount)) _qr = null;
+        _order = o;
+    }
+    async Task Watch()
+    {
+        while (!_stop.IsCancellationRequested)
+        {
+            try { await Task.Delay(8000, _stop.Token); } catch (TaskCanceledException) { return; }
+            if (Busy || Id is null || _order is null || !_order.Parts.Any(p => p.Status is OrderPartStatus.New or OrderPartStatus.Packed)) continue;
+            try { var id = Id; var o = await Api.Get<OrderDto>($"orders/{id}"); if (id == Id && !Busy) { Show(o); StateHasChanged(); } } catch (ApiException) { /* Mất mạng thoáng qua: lần sau thử lại. */ }
+        }
+    }
+    Task Cancel(Guid part) => Run(async () => { try { Show(await Api.Post<OrderDto>($"orders/{Id}/cancel?partId={part}", new { })); } catch (ApiException) { await Load(); throw; } }, "Đã hủy phần của quầy này");
+    Task ShowQr(Guid part) => Run(async () => { _qr = await Api.Get<PaymentQrDto>($"orders/{Id}/parts/{part}/payment-qr"); _qrPart = part; });
+    static string Summary(OrderDto o) { var n = o.Parts.Count(p => p.Status == OrderPartStatus.Packed); return n > 0 ? $"{n} quầy đã cân xong" : o.Parts.Any(p => p.Status == OrderPartStatus.New) ? "Đang chờ quầy" : "Đã xong"; }
+    public void Dispose() => _stop.Cancel();
+}

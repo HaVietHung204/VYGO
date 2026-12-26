@@ -8,6 +8,8 @@
     <PackageReference Include="QRCoder" Version="1.10.0" />
     <PackageReference Include="SkiaSharp" Version="4.159.0" />
     <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.159.0" />
+    <PackageReference Include="Whisper.net" Version="1.9.6" />
+    <PackageReference Include="Whisper.net.Runtime" Version="1.9.6" />
     <ProjectReference Include="..\ChoThongMinh.Contracts\ChoThongMinh.Contracts.csproj" />
   </ItemGroup>
 </Project>

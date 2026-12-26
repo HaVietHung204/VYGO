@@ -17,6 +17,7 @@ public static class Texts
         Unit.Box => "hộp", Unit.Liter => "lít", Unit.Bottle => "chai", _ => u.ToString()
     };
     public static string Name(this Availability a) => a switch { Availability.InStock => "Còn hàng", Availability.Low => "Sắp hết", _ => "Hết hàng" };
+    public static string Name(this OrderPartStatus s) => s switch { OrderPartStatus.New => "Chờ quầy cân", OrderPartStatus.Packed => "Đã cân, chờ trả tiền", OrderPartStatus.Paid => "Đã trả tiền", OrderPartStatus.Rejected => "Quầy từ chối", _ => "Đã hủy" };
     public static string Name(this StallStatus s) => s switch { StallStatus.Pending => "Chờ duyệt", StallStatus.Active => "Đang hoạt động", StallStatus.Suspended => "Tạm khóa", _ => "Bị từ chối" };
     public static string Name(this Role r) => r switch
     {

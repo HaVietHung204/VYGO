@@ -1,0 +1,10 @@
+@* Nút thêm vào giỏ và tăng giảm số lượng. *@
+@inject Cart Cart
+@inject Toasts Toast
+@if (Cart.Of(Product.Id) is var q && q == 0) { <button @onclick="() => Change(1)">Thêm vào giỏ</button> }
+else { <div class="qty"><button @onclick="() => Change(-1)" aria-label="@($"Bớt {Product.Name}")">−</button><b>@Texts.Number(q) @Product.Unit.Name()</b><button @onclick="() => Change(1)" aria-label="@($"Thêm {Product.Name}")">+</button></div> }
+@code {
+    [Parameter, EditorRequired] public ProductDto Product { get; set; } = null!;
+    [Parameter, EditorRequired] public Guid Market { get; set; }
+    async Task Change(int d) { if (!await Cart.Add(Market, Product, d)) Toast.Show("Giỏ đang có hàng của chợ khác. Hãy đặt xong hoặc xóa giỏ đó trước.", true); }
+}

@@ -106,6 +106,20 @@ public static class Endpoints
         till.MapPost("/analyze", async (Guid id, IFormFile file, AssistantService s, CancellationToken ct) => await s.Analyze(id, await Bytes(file, ct), ct))
             .WithTags("Trợ lý AI").RequireRateLimiting("ai").DisableAntiforgery().WithMetadata(new RequestSizeLimitAttribute(8 * 1024 * 1024));
 
+        api.MapPost("/speech", async (IFormFile file, SpeechService s, CancellationToken ct) => new SpeechDto(await s.Read(await Bytes(file, ct), ct)))
+            .WithTags("Trợ lý AI").RequireRateLimiting("ai").DisableAntiforgery().WithMetadata(new RequestSizeLimitAttribute(2 * 1024 * 1024));
+
+        var orders = api.MapGroup("/orders").WithTags("Đơn nhiều quầy");
+        orders.MapPost("", (CreateOrderRequest r, OrderService s) => s.Create(r));
+        orders.MapGet("", (int? page, int? size, OrderService s) => s.Mine(page ?? 1, size ?? 20));
+        orders.MapGet("/{id:guid}", (Guid id, OrderService s) => s.Get(id));
+        orders.MapPost("/{id:guid}/cancel", (Guid id, Guid? partId, OrderService s) => s.Cancel(id, partId));
+        orders.MapGet("/{id:guid}/parts/{partId:guid}/payment-qr", (Guid id, Guid partId, OrderService s) => s.Qr(id, partId));
+        var stallOrders = stalls.MapGroup("/orders").WithTags("Đơn nhiều quầy");
+        stallOrders.MapGet("", (Guid id, OrderService s) => s.OfStall(id));
+        stallOrders.MapPost("/{partId:guid}/pack", async (Guid id, Guid partId, PackOrderRequest r, OrderService s) => { await s.Pack(id, partId, r); return Results.NoContent(); });
+        stallOrders.MapPost("/{partId:guid}/reject", async (Guid id, Guid partId, RejectOrderRequest r, OrderService s) => { await s.Reject(id, partId, r.Reason); return Results.NoContent(); });
+
         var products = api.MapGroup("/products/{id:guid}").WithTags("Sản phẩm, giá, tồn kho");
         products.MapPut("", (Guid id, SaveProductRequest r, ProductService s) => s.Save(null, id, r));
         products.MapPut("/price", async (Guid id, SetPriceRequest r, ProductService s) => { await s.SetPrice(id, r.Price); return Results.NoContent(); });

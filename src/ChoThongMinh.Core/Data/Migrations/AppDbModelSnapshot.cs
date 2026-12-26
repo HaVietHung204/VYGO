@@ -160,6 +160,152 @@ namespace ChoThongMinh.Core.Data.Migrations
                     b.ToTable("Markets");
                 });
 
+            modelBuilder.Entity("ChoThongMinh.Core.Data.Order", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<Guid?>("AtStallId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasPrecision(6)
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<Guid>("MarketId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)");
+
+                    b.Property<string>("Note")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Phone")
+                        .IsRequired()
+                        .HasMaxLength(15)
+                        .HasColumnType("varchar(15)");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("char(36)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RequestId")
+                        .IsUnique();
+
+                    b.HasIndex("CustomerId", "CreatedAt");
+
+                    b.HasIndex("MarketId", "Number")
+                        .IsUnique();
+
+                    b.ToTable("Orders");
+                });
+
+            modelBuilder.Entity("ChoThongMinh.Core.Data.OrderItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(14, 3)
+                        .HasColumnType("decimal(14,3)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasPrecision(6)
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
+                    b.Property<Guid>("OrderPartId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<bool>("Packed")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(14, 3)
+                        .HasColumnType("decimal(14,3)");
+
+                    b.Property<Guid>("StallProductId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<int>("Unit")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("UnitPrice")
+                        .HasPrecision(14, 3)
+                        .HasColumnType("decimal(14,3)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrderPartId");
+
+                    b.HasIndex("StallProductId");
+
+                    b.ToTable("OrderItems");
+                });
+
+            modelBuilder.Entity("ChoThongMinh.Core.Data.OrderPart", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasPrecision(6)
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)");
+
+                    b.Property<Guid?>("SaleId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<Guid>("StallId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("Total")
+                        .HasPrecision(14, 3)
+                        .HasColumnType("decimal(14,3)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SaleId");
+
+                    b.HasIndex("OrderId", "StallId")
+                        .IsUnique();
+
+                    b.HasIndex("StallId", "Status");
+
+                    b.ToTable("OrderParts");
+                });
+
             modelBuilder.Entity("ChoThongMinh.Core.Data.PriceHistory", b =>
                 {
                     b.Property<Guid>("Id")
@@ -673,6 +819,70 @@ namespace ChoThongMinh.Core.Data.Migrations
                     b.Navigation("Category");
                 });
 
+            modelBuilder.Entity("ChoThongMinh.Core.Data.Order", b =>
+                {
+                    b.HasOne("ChoThongMinh.Core.Data.User", "Customer")
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ChoThongMinh.Core.Data.Market", "Market")
+                        .WithMany()
+                        .HasForeignKey("MarketId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Customer");
+
+                    b.Navigation("Market");
+                });
+
+            modelBuilder.Entity("ChoThongMinh.Core.Data.OrderItem", b =>
+                {
+                    b.HasOne("ChoThongMinh.Core.Data.OrderPart", "OrderPart")
+                        .WithMany("Items")
+                        .HasForeignKey("OrderPartId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ChoThongMinh.Core.Data.StallProduct", "StallProduct")
+                        .WithMany()
+                        .HasForeignKey("StallProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("OrderPart");
+
+                    b.Navigation("StallProduct");
+                });
+
+            modelBuilder.Entity("ChoThongMinh.Core.Data.OrderPart", b =>
+                {
+                    b.HasOne("ChoThongMinh.Core.Data.Order", "Order")
+                        .WithMany("Parts")
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("ChoThongMinh.Core.Data.Sale", "Sale")
+                        .WithMany()
+                        .HasForeignKey("SaleId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("ChoThongMinh.Core.Data.Stall", "Stall")
+                        .WithMany()
+                        .HasForeignKey("StallId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Order");
+
+                    b.Navigation("Sale");
+
+                    b.Navigation("Stall");
+                });
+
             modelBuilder.Entity("ChoThongMinh.Core.Data.PriceHistory", b =>
                 {
                     b.HasOne("ChoThongMinh.Core.Data.User", "ChangedBy")
@@ -815,6 +1025,16 @@ namespace ChoThongMinh.Core.Data.Migrations
                     b.Navigation("Stall");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("ChoThongMinh.Core.Data.Order", b =>
+                {
+                    b.Navigation("Parts");
+                });
+
+            modelBuilder.Entity("ChoThongMinh.Core.Data.OrderPart", b =>
+                {
+                    b.Navigation("Items");
                 });
 
             modelBuilder.Entity("ChoThongMinh.Core.Data.Sale", b =>

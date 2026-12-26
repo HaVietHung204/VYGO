@@ -8,6 +8,8 @@ public class CreateSaleRequest
 {
     /// <summary>Mã do máy khách sinh. Gửi lại cùng mã thì không tạo hóa đơn thứ hai.</summary>
     public Guid RequestId { get; set; } = Guid.CreateVersion7();
+    /// <summary>Phần đơn đặt trước mà hóa đơn này giao. Lưu hóa đơn xong thì phần đơn thành đã trả tiền.</summary>
+    public Guid? OrderPartId { get; set; }
     [EnumDataType(typeof(PaymentMethod))] public PaymentMethod Payment { get; set; } = PaymentMethod.Cash;
     [MinLength(1, ErrorMessage = "Hóa đơn chưa có món nào."), MaxLength(200)] public List<SaleLineRequest> Items { get; set; } = [];
 }

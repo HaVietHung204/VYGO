@@ -43,6 +43,15 @@ public class SaleService(AppDb db, Access access, StockService stock)
             sale.Items.Add(new() { SaleId = sale.Id, StallProductId = p.Id, Position = sale.Items.Count, Name = p.Name, Unit = p.Unit, Quantity = i.Quantity, UnitPrice = i.UnitPrice, Amount = SaleMath.Amount(i.Quantity, i.UnitPrice), StockTaken = take });
         }
         sale.Total = sale.Items.Sum(i => i.Amount);
+        if (r.OrderPartId is { } partId)
+        {
+            var part = await db.OrderParts.FirstOrDefaultAsync(p => p.Id == partId && p.StallId == stallId) ?? throw AppException.NotFound("đơn hàng");
+            if (part.Status is not (OrderPartStatus.New or OrderPartStatus.Packed)) throw AppException.Conflict("order_closed", "Đơn này đã xong hoặc khách đã hủy.");
+            // Khách xem đơn thấy đúng những gì đã bán.
+            await db.OrderItems.Where(i => i.OrderPartId == partId && i.Packed).ExecuteDeleteAsync();
+            db.OrderItems.AddRange(sale.Items.Select(i => new OrderItem { OrderPartId = partId, StallProductId = i.StallProductId, Packed = true, Position = i.Position, Name = i.Name, Unit = i.Unit, Quantity = i.Quantity, UnitPrice = i.UnitPrice, Amount = i.Amount }));
+            part.Status = OrderPartStatus.Paid; part.Total = sale.Total; part.SaleId = sale.Id;
+        }
         await db.SaveChangesAsync();
         await tx.CommitAsync();
         return await Get(sale.Id);
@@ -76,6 +85,8 @@ public class SaleService(AppDb db, Access access, StockService stock)
         foreach (var i in sale.Items.Where(i => i.StockTaken > 0 && i.StallProduct.StockMode == StockMode.Quantity))
             await stock.Apply(i.StallProductId, new() { Type = StockMovementType.Return, Quantity = i.StockTaken, Note = $"Hủy hóa đơn {sale.Number}" });
         sale.Status = SaleStatus.Cancelled;
+        // Hủy hóa đơn của đơn đặt thì đơn quay về đã cân, chờ trả tiền.
+        if (await db.OrderParts.FirstOrDefaultAsync(p => p.SaleId == saleId) is { } part) { part.Status = OrderPartStatus.Packed; part.SaleId = null; }
         access.Audit("sale.cancel", saleId, $"Hóa đơn {sale.Number}", sale.MarketId);
         await db.SaveChangesAsync();
         await tx.CommitAsync();
@@ -87,8 +98,14 @@ public class SaleService(AppDb db, Access access, StockService stock)
         await access.RequireMember(stallId);
         if (amount < 1 || amount > 1_000_000_000 || amount != decimal.Truncate(amount)) throw AppException.Invalid("bad_amount", "Số tiền không hợp lệ.");
         var s = await db.Stalls.AsNoTracking().FirstAsync(x => x.Id == stallId);
+        return BuildQr(s, amount, "");
+    }
+
+    public PaymentQrDto BuildQr(Stall s, decimal amount, string prefix)
+    {
         if (s.BankAccount == "" || VietQr.Bank(s.BankCode) is not { } bank) throw AppException.Conflict("no_bank", "Quầy chưa có tài khoản nhận tiền đúng. Chủ quầy vào Thông tin quầy để nhập.");
-        var note = "QUAY " + new string(Texts.Searchable(s.Code).ToUpperInvariant().Where(char.IsAsciiLetterOrDigit).ToArray());
+        var note = prefix + "QUAY " + new string(Texts.Searchable(s.Code).ToUpperInvariant().Where(char.IsAsciiLetterOrDigit).ToArray());
+        if (note.Length > 25) note = note[..25]; // giới hạn của nhiều ngân hàng
         var payload = VietQr.Payload(bank.Bin, s.BankAccount, amount, note);
         using var data = QRCodeGenerator.GenerateQrCode(payload, QRCodeGenerator.ECCLevel.M);
         var m = data.ModuleMatrix; var path = new StringBuilder();

@@ -18,7 +18,7 @@ public class AppFixture : WebApplicationFactory<Program>, IAsyncLifetime
     readonly string _db = "chothongminh_test_" + Guid.NewGuid().ToString("N")[..12];
     readonly string _dir = Directory.CreateTempSubdirectory("ctm-test-").FullName;
     static string TestServer => Environment.GetEnvironmentVariable("CTM_TEST_MYSQL") ?? "Server=localhost;User=cho;Password=cho_dev_local";
-    public readonly FakeAssistant Ai = new();
+    public readonly FakeAssistant Ai = new(); public readonly FakeSpeech Speech = new();
     static int _phone = 10_000_000;
     public Session Admin = null!; public Guid MarketId, CategoryId;
 
@@ -35,7 +35,7 @@ public class AppFixture : WebApplicationFactory<Program>, IAsyncLifetime
     {
         b.UseSetting("ConnectionStrings:Main", $"{TestServer};Database={_db}").UseSetting("DataDir", _dir).UseSetting("RateLimit:AuthPerMinute", "100000");
         b.UseEnvironment("Testing");
-        b.ConfigureServices(s => s.AddSingleton<IStartupFilter, RemoteIp>().AddSingleton<ChoThongMinh.Core.Services.IImageEmbedder, FakeEmbedder>().AddSingleton<ChoThongMinh.Core.Services.IAssistantModel>(Ai));
+        b.ConfigureServices(s => s.AddSingleton<IStartupFilter, RemoteIp>().AddSingleton<ChoThongMinh.Core.Services.IImageEmbedder, FakeEmbedder>().AddSingleton<ChoThongMinh.Core.Services.IAssistantModel>(Ai).AddSingleton<ChoThongMinh.Core.Services.ISpeechModel>(Speech));
     }
 
     public async Task InitializeAsync()

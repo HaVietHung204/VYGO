@@ -21,7 +21,7 @@
                         <button @onclick="@(() => _pad = "price")">@Texts.Money(_price) / @_p.Unit.Name()</button>
                         @if (!ByWeight) { <button @onclick="() => _count = Math.Max(1, _count - 1)" aria-label="Bớt một">−</button><button @onclick="@(() => _pad = "count")">@_count @_p.Unit.Name()</button><button @onclick="() => _count++" aria-label="Thêm một">+</button> }
                     </div>
-                    @if (_need is { } n) { <p>Món đang nấu cần khoảng <b>@Texts.Number(n) @_p.Unit.Name()</b></p> }
+                    @if (_need is { } n) { <p>@(_order is null ? "Món đang nấu cần khoảng" : "Khách đặt") <b>@Texts.Number(n) @_p.Unit.Name()</b></p> }
                 }
                 <div class="amount">@Texts.Money(_p is null ? 0 : SaleMath.Amount(Quantity, _price))</div>
                 <button class="main add" @onclick="Add" disabled="@(!CanAdd)">@(_added && ByWeight && _p is not null ? "Nhấc hàng ra để cân tiếp" : "Thêm vào hóa đơn")</button>
@@ -56,7 +56,7 @@
         </section>
 
         <section class="choose" aria-label="Chọn món">
-            <div class="chips tabs">@foreach (var (k, t) in new[] { ("mon", "Chọn món"), ("nau", "Gợi ý món nấu"), ("da-ban", "Đã bán hôm nay") }) { <button class="@(_tab == k ? "on" : "")" @onclick="() => Open(k)">@t</button> }</div>
+            <div class="chips tabs">@foreach (var (k, t) in new[] { ("mon", "Chọn món"), ("nau", "Gợi ý nấu"), ("don", "Đơn đặt" + (_orders.Count > 0 ? $" ({_orders.Count})" : "")), ("da-ban", "Đã bán") }) { <button class="@(_tab == k ? "on" : "")" @onclick="() => Open(k)">@t</button> }</div>
             @if (_tab == "mon")
             {
                 <input type="search" placeholder="Tìm món, gõ không dấu cũng được" aria-label="Tìm món" @bind="_q" @bind:event="oninput" />
@@ -71,10 +71,16 @@
                 <form class="ask" @onsubmit="Ask" @onsubmit:preventDefault>
                     <input @bind="_ask" @bind:event="oninput" maxlength="500" placeholder="Ví dụ: 4 người, có trẻ nhỏ, 200 nghìn" aria-label="Nói bạn muốn ăn gì" />
                     <button class="main" disabled="@(_asking || _ask.Trim().Length == 0 && _photo is null)">Hỏi AI</button>
+                    <Mic OnText="Spoken" Disabled="@_asking" />
                     @if (_cam) { <button type="button" @onclick="Snap" disabled="@_asking">Chụp bằng camera</button> }
                     <label class="file">Gửi ảnh <InputFile OnChange="ChoosePhoto" accept="image/*" disabled="@_asking" /></label>
                     @if (_photo is not null) { <img src="@($"data:image/jpeg;base64,{Convert.ToBase64String(_photo)}")" alt="Ảnh sẽ gửi" /><button type="button" @onclick="() => _photo = null">Bỏ ảnh</button> }
                 </form>
+                @if (_placed is { } o)
+                {
+                    <div class="answer"><p><b>Đơn số @o.Number. Khách đọc số này cho từng quầy.</b></p>
+                        @foreach (var x in o.Parts) { <p>Quầy @x.StallCode, @x.StallName: @string.Join(", ", x.Items.Select(i => $"{i.Name} {Texts.Number(i.Quantity)} {i.Unit.Name()}"))</p> }</div>
+                }
                 @if (_asking) { <p class="empty" role="status">AI đang xem hàng trong chợ và nghĩ món…</p> }
                 else if (_reply is { } a)
                 {
@@ -83,6 +89,7 @@
                         @if (a.Note is not null) { <p>@a.Note</p> }</div>
                     @foreach (var d in a.Dishes) { @Dish(d) }
                     @if (a.Total is { } t && a.Dishes.Count > 0) { <p>Cả bữa khoảng <b>@Texts.Money(t)</b></p> }
+                    @if (_placed is null && Elsewhere(a.Dishes) is { Count: > 0 } more) { <button @onclick="() => Place(more)" disabled="@Busy">Đặt @more.Count món ở quầy khác</button> }
                     <p class="hint">AI có thể nhầm. Khách dị ứng thì hãy hỏi lại người bán trước khi mua.</p>
                     <button @onclick="() => _reply = null">Xem gợi ý có sẵn</button>
                 }
@@ -92,6 +99,28 @@
                     <button @onclick="@(() => _pad = "budget")">@(_budget is null ? "Đặt số tiền" : "Tối đa " + Texts.Money(_budget.Value))</button></div>
                 @if (_dishes is { Count: 0 }) { <p class="empty">Chưa có món nào hợp với hàng đang bán và số tiền này.</p> }
                 @foreach (var d in _dishes ?? []) { @Dish(d) }
+                }
+            }
+            else if (_tab == "don")
+            {
+                @if (_orders.Count == 0) { <p class="empty">Chưa có đơn nào đang chờ.</p> }
+                @foreach (var o in _orders)
+                {
+                    <section class="part @(_order?.Part.Id == o.Part.Id ? "on" : "")" @key="o.Part.Id">
+                        <div class="row between"><b class="big">Đơn số @o.Number</b><em class="ps-@o.Part.Status">@o.Part.Status.Name()</em></div>
+                        <p>@o.Name@(o.Phone == "" ? "" : ", " + o.Phone), đặt lúc @o.At.ToLocalTime().ToString("HH:mm dd/MM")@(o.Note == "" ? "" : $". Dặn: {o.Note}")</p>
+                        <ul class="log">@foreach (var i in o.Part.Status == OrderPartStatus.Packed ? o.Part.Packed : o.Part.Items)
+                        {
+                            <li><b>@i.Name</b><span>@Texts.Number(i.Quantity) @i.Unit.Name() × @Texts.Number(i.UnitPrice)</span>
+                                @if (_order?.Part.Id == o.Part.Id) { @if (_bill.Any(l => l.P.Id == i.ProductId)) { <em class="st-Active">Đã lấy</em> } else { <button @onclick="() => TakeOrdered(i)">Lấy</button> } }</li>
+                        }</ul>
+                        @if (_order?.Part.Id != o.Part.Id)
+                        {
+                            <div class="row"><button class="main" @onclick="() => OpenOrder(o)" disabled="@Busy">@(o.Part.Status == OrderPartStatus.Packed ? "Thu tiền" : "Làm đơn này")</button>
+                                @if (_reject == o.Part.Id) { @foreach (var why in new[] { "Hết hàng", "Quầy sắp nghỉ", "Khách không tới" }) { <button class="danger" @onclick="() => Reject(o, why)" disabled="@Busy">@why</button> } <button @onclick="() => _reject = null">Thôi</button> }
+                                else { <button @onclick="() => _reject = o.Part.Id">Từ chối</button> }</div>
+                        }
+                    </section>
                 }
             }
             else
@@ -119,7 +148,8 @@
             }
             else
             {
-                <h2>Hóa đơn</h2>
+                <h2>@(_order is null ? "Hóa đơn" : $"Đơn số {_order.Number}, {_order.Name}")</h2>
+                @if (_order is not null) { <button @onclick="CloseOrder" disabled="@Busy">Để đơn lại sau</button> }
                 @if (_bill.Count == 0) { <p class="empty">Chưa có món nào.@(_last is null ? "" : $" Hóa đơn số {_last.Number} vừa xong: {Texts.Money(_last.Total)}.")</p> }
                 <ul class="lines">@foreach (var l in _bill)
                 {
@@ -128,6 +158,7 @@
                 <div class="total"><small>Tổng cộng</small>@Texts.Money(Total)</div>
                 <button class="main" @onclick="ShowQr" disabled="@(Busy || Total <= 0)">Chuyển khoản QR</button>
                 <button @onclick="() => Pay(PaymentMethod.Cash)" disabled="@(Busy || _bill.Count == 0)">Thu tiền mặt</button>
+                @if (_order is not null) { <button @onclick="Pack" disabled="@(Busy || _bill.Count == 0)">Cân xong, khách trả sau</button> }
             }
         </section>
     </div>
@@ -158,6 +189,8 @@
     ElementReference _video; IJSObjectReference? _js; bool _cam, _looking; string? _camError; RecognitionDto? _seen; byte[]? _frame;
     PhotoAnalysisDto? _analysis; bool _analyzing, _asking; string _ask = ""; byte[]? _photo; AssistantReplyDto? _reply;
 
+    List<StallOrderDto> _orders = []; StallOrderDto? _order; Guid? _reject; OrderDto? _placed; Guid _placeRequest = Guid.CreateVersion7(); readonly CancellationTokenSource _stop = new();
+
     ScaleReading R => Scale.Reading;
     bool ByWeight => _p is null || _p.Unit == Unit.Kilogram;
     decimal Quantity => ByWeight ? Math.Max(0, R.Net) : _count;
@@ -170,6 +203,7 @@
         if (NeedLogin()) return;
         Scale.Changed += OnScale;
         await Run(async () => { _products = (await Api.Get<List<StallProductDto>>($"stalls/{Id}/products/manage")).Select(p => p.Product).ToList(); _stall = (await Api.Get<StallDetailDto>($"stalls/{Id}/detail")).Stall; });
+        _ = WatchOrders();
     }
 
     void OnScale() => InvokeAsync(async () =>
@@ -253,7 +287,7 @@
     async Task Ask()
     {
         if (_asking) return;
-        _asking = true;
+        _asking = true; _placed = null; _placeRequest = Guid.CreateVersion7();
         try { _reply = await Api.Ask<AssistantReplyDto>($"markets/{_stall!.MarketId}/assistant?stallId={Id}{string.Concat(_bill.Select(l => l.P.Id).Distinct().Select(i => "&have=" + i))}", _ask, _photo); }
         catch (ApiException e) { Toast.Show(e.Message, true); }
         finally { _asking = false; }
@@ -264,17 +298,64 @@
         catch (ApiException) { /* Không học được ảnh này thì vẫn bán bình thường. */ }
     }
 
+    /// <summary>Hiện câu nghe được rồi hỏi luôn; nghe sai thì sửa chữ và hỏi lại.</summary>
+    Task Spoken(string text) { _ask = text; return Ask(); }
+
+    // ---- Đơn đặt trước ----
+    async Task WatchOrders()
+    {
+        while (!_stop.IsCancellationRequested)
+        {
+            try { await LoadOrders(); StateHasChanged(); } catch (ApiException) { /* Mất mạng thoáng qua: lần sau thử lại. */ }
+            try { await Task.Delay(8000, _stop.Token); } catch (TaskCanceledException) { return; }
+        }
+    }
+    async Task LoadOrders()
+    {
+        var list = await Api.Get<List<StallOrderDto>>($"stalls/{Id}/orders");
+        if (list.Any(o => o.Part.Status == OrderPartStatus.New && _orders.All(x => x.Part.Id != o.Part.Id)) && _tab != "don") Toast.Show("Có đơn đặt mới");
+        _orders = list;
+        // Đang làm dở mà khách hủy: giữ hàng đã cân để bán như hóa đơn thường.
+        if (_order is not null && !Busy && list.All(o => o.Part.Id != _order.Part.Id)) { Toast.Show($"Đơn số {_order.Number} không còn chờ nữa. Hàng đã cân vẫn ở hóa đơn.", true); _order = null; Touch(); }
+    }
+    void OpenOrder(StallOrderDto o)
+    {
+        if (_bill.Count > 0) { Toast.Show("Hãy làm xong hóa đơn đang mở trước.", true); return; }
+        Clear(); _order = o; Touch();
+        foreach (var i in o.Part.Packed) if (_products.FirstOrDefault(p => p.Id == i.ProductId) is { } p) _bill.Add(new(p, i.Quantity, i.UnitPrice));
+        if (_bill.Count < o.Part.Packed.Count) Toast.Show("Có món quầy đã ngừng bán, hãy kiểm tra lại hóa đơn.", true);
+    }
+    void CloseOrder() { _order = null; _qr = null; _bill.Clear(); Clear(); Touch(); }
+    void TakeOrdered(OrderLineDto i)
+    {
+        Pick(i.ProductId);
+        if (_p is null) { Toast.Show($"{i.Name} không còn bán ở quầy.", true); return; }
+        _price = i.UnitPrice; _need = i.Quantity; if (!ByWeight) _count = Math.Max(1, (int)i.Quantity); // giữ giá lúc khách đặt
+    }
+    Task Pack() => Run(async () =>
+    {
+        await Api.Post($"stalls/{Id}/orders/{_order!.Part.Id}/pack", new PackOrderRequest { Items = Lines() });
+        CloseOrder(); await LoadOrders();
+    }, "Đã báo khách: hàng cân xong");
+    Task Reject(StallOrderDto o, string why) => Run(async () => { await Api.Post($"stalls/{Id}/orders/{o.Part.Id}/reject", new RejectOrderRequest { Reason = why }); _reject = null; await LoadOrders(); }, "Đã báo khách");
+    List<SaleLineRequest> Lines() => _bill.Select(l => new SaleLineRequest { ProductId = l.P.Id, Quantity = l.Quantity, UnitPrice = l.Price }).ToList();
+
+    /// <summary>Nguyên liệu quầy này không bán nhưng quầy khác trong chợ có.</summary>
+    List<OrderLineRequest> Elsewhere(IEnumerable<DishDto> dishes) => dishes.SelectMany(d => d.Items).Where(i => !i.InBill && i.Cost is not null && i.Product is { } p && p.StallId != Id)
+        .GroupBy(i => i.Product!.Id).Select(g => new OrderLineRequest { ProductId = g.Key, Quantity = g.Sum(i => i.Quantity) }).ToList();
+    Task Place(List<OrderLineRequest> items) => Run(async () => _placed = await Api.Post<OrderDto>("orders", new CreateOrderRequest { RequestId = _placeRequest, MarketId = _stall!.MarketId, AtStallId = Id, Name = $"Khách đặt tại quầy {_stall.Code}", Items = items }), "Đã gửi đơn tới quầy khác");
+
     // ---- Thanh toán ----
     Task ShowQr() => Run(async () => _qr = await Api.Get<PaymentQrDto>($"stalls/{Id}/payment-qr?amount={Total:0}"));
     Task Pay(PaymentMethod m) => Run(async () =>
     {
-        var s = await Api.Post<SaleDto>($"stalls/{Id}/sales", new CreateSaleRequest { RequestId = _request, Payment = m, Items = _bill.Select(l => new SaleLineRequest { ProductId = l.P.Id, Quantity = l.Quantity, UnitPrice = l.Price }).ToList() });
-        _bill.Clear(); Touch(); _qr = null; _last = s; _dishes = null; _reply = null; _ask = ""; _photo = null; if (_tab != "mon") await Load();
+        var s = await Api.Post<SaleDto>($"stalls/{Id}/sales", new CreateSaleRequest { RequestId = _request, OrderPartId = _order?.Part.Id, Payment = m, Items = Lines() });
+        _bill.Clear(); Touch(); _qr = null; _last = s; _dishes = null; _reply = null; _ask = ""; _photo = null; _placed = null; if (_order is not null) { _order = null; await LoadOrders(); } if (_tab != "mon") await Load();
     }, "Đã lưu hóa đơn");
 
     // ---- Các thẻ ----
     async Task Open(string t) { _tab = t; await Run(Load); }
-    Task Load() => _tab == "nau" ? LoadDishes() : _tab == "da-ban" ? LoadSales() : Task.CompletedTask;
+    Task Load() => _tab == "nau" ? LoadDishes() : _tab == "da-ban" ? LoadSales() : _tab == "don" ? LoadOrders() : Task.CompletedTask;
     async Task LoadSales() { _cancel = null; _sales = (await Api.Get<Page<SaleDto>>($"stalls/{Id}/sales?size=100&from={Uri.EscapeDataString(new DateTimeOffset(DateTime.Today).ToString("o"))}")).Items; }
     async Task LoadDishes() => _dishes = await Api.Get<List<DishDto>>($"markets/{_stall!.MarketId}/dishes?stallId={Id}&people={_people}{(_budget is null ? "" : $"&budget={_budget:0}")}{string.Concat(_bill.Select(l => l.P.Id).Distinct().Select(i => "&have=" + i))}");
     Task Cancel(SaleDto s) => Run(async () => { await Api.Post($"stalls/{Id}/sales/{s.Id}/cancel", new { }); if (_last?.Id == s.Id) _last = null; await LoadSales(); }, "Đã hủy hóa đơn");
@@ -287,7 +368,7 @@
 
     public async ValueTask DisposeAsync()
     {
-        Scale.Changed -= OnScale;
+        Scale.Changed -= OnScale; _stop.Cancel();
         if (_js is not null) try { await _js.InvokeVoidAsync("stop", _video); await _js.DisposeAsync(); } catch (JSDisconnectedException) { }
     }
 }

@@ -19,6 +19,9 @@ public class AppDb(DbContextOptions<AppDb> options) : DbContext(options)
 
     public DbSet<Sale> Sales => Set<Sale>();
     public DbSet<SaleItem> SaleItems => Set<SaleItem>();
+    public DbSet<Order> Orders => Set<Order>();
+    public DbSet<OrderPart> OrderParts => Set<OrderPart>();
+    public DbSet<OrderItem> OrderItems => Set<OrderItem>();
     public DbSet<ProductSample> ProductSamples => Set<ProductSample>();
 
     class UtcConverter() : ValueConverter<DateTime, DateTime>(v => v, v => DateTime.SpecifyKind(v, DateTimeKind.Utc));
@@ -65,6 +68,14 @@ public class AppDb(DbContextOptions<AppDb> options) : DbContext(options)
             e.HasIndex(x => new { x.StallId, x.Number }).IsUnique();
             e.HasIndex(x => new { x.StallId, x.CreatedAt });
         });
+        b.Entity<Order>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(100); e.Property(x => x.Phone).HasMaxLength(15);
+            e.HasIndex(x => x.RequestId).IsUnique();
+            e.HasIndex(x => new { x.MarketId, x.Number }).IsUnique();
+            e.HasIndex(x => new { x.CustomerId, x.CreatedAt });
+        });
+        b.Entity<OrderPart>(e => { e.HasIndex(x => new { x.OrderId, x.StallId }).IsUnique(); e.HasIndex(x => new { x.StallId, x.Status }); });
         b.Entity<ProductSample>(e => { e.Property(x => x.Model).HasMaxLength(50); e.Property(x => x.Vector).HasMaxLength(4096); e.HasIndex(x => new { x.StallId, x.Model }); });
         b.Entity<AuditLog>(e => { e.Property(x => x.Detail).HasMaxLength(2000); e.HasIndex(x => x.CreatedAt); });
     }

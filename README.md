@@ -44,11 +44,19 @@ Chạy ngay trên máy, câu nói và ảnh không gửi ra ngoài.
 
 1. Cài [Ollama](https://ollama.com/download) cho Windows.
 2. Chạy một lần: `ollama pull gemma4:12b` (khoảng 8 GB, vừa card đồ họa 12 GB).
-3. Mở màn hình cân, thẻ **Gợi ý món nấu**.
+3. Mở màn hình cân, thẻ **Gợi ý nấu**.
 
 Đổi mô hình hoặc địa chỉ máy chạy AI ở mục `Ai` trong `src/ChoThongMinh.Api/appsettings.json`.
 
+**Nói thay cho gõ:** bấm **Bấm để nói** trong thẻ **Gợi ý nấu**. Lần đầu máy chủ tự tải mô hình Whisper large-v3-turbo (574 MB) về `App_Data/models`, vài phút sau là dùng được và không cần mạng nữa. Mô hình chạy bằng CPU. Trình duyệt chỉ cho dùng micro ở `localhost` hoặc HTTPS.
+
 AI chỉ đề xuất món. Giá, tổng tiền, giới hạn số tiền và danh sách phải tránh do máy chủ kiểm lại.
+
+## Đơn nhiều quầy
+
+1. Khách bấm **Thêm vào giỏ** ở nhiều quầy rồi đặt một lần. Tại cân, bấm **Đặt … món ở quầy khác** dưới gợi ý của AI để đặt hộ khách.
+2. Mỗi quầy thấy phần của mình ở thẻ **Đơn đặt** trên màn hình cân, cân xong thì khách thấy tiền thật.
+3. Khách trả tiền riêng cho từng quầy bằng mã QR hoặc tiền mặt. Hệ thống không giữ tiền. Người bán xác nhận đã nhận tiền thì đơn mới xong.
 
 ## Cấu trúc
 

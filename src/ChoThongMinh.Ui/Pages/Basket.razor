@@ -1,0 +1,46 @@
+@page "/gio-hang"
+@inherits PageBase
+@inject Cart Cart
+@implements IDisposable
+<PageTitle>Giỏ hàng</PageTitle>
+<h1>Giỏ hàng</h1>
+@if (Cart.Rows.Count == 0) { <p class="empty">Giỏ chưa có món nào. <a href="">Đi chợ</a></p> }
+else
+{
+    @foreach (var g in Cart.Rows.GroupBy(r => r.Product.StallId))
+    {
+        var p = g.First().Product;
+        <h2>Quầy @p.StallCode, @p.StallName</h2>
+        <ul class="goods">@foreach (var r in g)
+        {
+            <li @key="r.Product.Id"><div><b>@r.Product.Name</b><small>@Texts.Money(r.Product.Price)/@r.Product.Unit.Name()</small></div><Quantity Product="r.Product" Market="Cart.Market" /><span class="price">@Texts.Money(SaleMath.Amount(r.Quantity, r.Product.Price))</span><button class="danger" @onclick="() => Cart.Remove(r.Product.Id)" aria-label="@($"Bỏ {r.Product.Name}")">Bỏ</button></li>
+        }</ul>
+    }
+    <div class="total"><small>Tạm tính</small>@Texts.Money(Cart.Total)</div>
+    <p class="note">Quầy cân thật nên tiền có thể chênh chút ít. Bạn trả tiền riêng cho từng quầy khi quầy cân xong.</p>
+    @if (Api.User is null) { <a class="button" href="dang-nhap?ve=gio-hang">Đăng nhập để đặt</a> }
+    else
+    {
+        <form class="narrow" @onsubmit="Order" @onsubmit:preventDefault>
+            <label>Tên người nhận <input @bind="_name" maxlength="100" required /></label>
+            <label>Số điện thoại <input type="tel" @bind="_phone" maxlength="15" /></label>
+            <label>Dặn quầy <input @bind="_note" maxlength="300" placeholder="Ví dụ: 10 giờ tôi tới lấy" /></label>
+            <button class="main" disabled="@Busy">Đặt hàng</button>
+        </form>
+    }
+}
+@code {
+    string _name = "", _phone = "", _note = "";
+    protected override void OnInitialized() { Cart.Changed += Redraw; _name = Api.User?.FullName ?? ""; _phone = Api.User?.Phone ?? ""; }
+    void Redraw() => InvokeAsync(StateHasChanged);
+    public void Dispose() => Cart.Changed -= Redraw;
+    async Task Order()
+    {
+        OrderDto? o = null;
+        if (await Run(async () =>
+        {
+            o = await Api.Post<OrderDto>("orders", new CreateOrderRequest { RequestId = Cart.Request, MarketId = Cart.Market, Name = _name, Phone = _phone, Note = _note, Items = Cart.Rows.Select(r => new OrderLineRequest { ProductId = r.Product.Id, Quantity = r.Quantity }).ToList() });
+            await Cart.Clear();
+        }, "Đã gửi đơn tới các quầy")) Nav.NavigateTo($"don-hang/{o!.Id}");
+    }
+}
