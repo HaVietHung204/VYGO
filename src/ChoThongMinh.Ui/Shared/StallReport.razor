@@ -48,7 +48,7 @@
         try { var r = await Api.Get<ReportDto>($"stalls/{Id}/report?from={_from:yyyy-MM-dd}&to={_to:yyyy-MM-dd}&offset={(int)DateTimeOffset.Now.Offset.TotalMinutes}"); if (n == _n) _r = r; }
         catch (ApiException e) { Toast.Show(e.Message, true); }
     }
-    static string Compare(ReportDto r) => r.PreviousRevenue <= 0 ? "Kỳ trước chưa có doanh thu" : r.Revenue == r.PreviousRevenue ? "Bằng kỳ trước" : $"{(r.Revenue > r.PreviousRevenue ? "Tăng" : "Giảm")} {Math.Abs(Math.Round((r.Revenue - r.PreviousRevenue) / r.PreviousRevenue * 100))}% so với kỳ trước";
+    static string Compare(ReportDto r) => r.PreviousRevenue <= 0 ? "Kỳ trước chưa có doanh thu" : Math.Abs(r.Revenue / r.PreviousRevenue - 1) < 0.005m ? "Gần bằng kỳ trước" : $"{(r.Revenue > r.PreviousRevenue ? "Tăng" : "Giảm")} {Math.Abs(Math.Round((r.Revenue - r.PreviousRevenue) / r.PreviousRevenue * 100))}% so với kỳ trước";
     /// <summary>Đỉnh trục là số tròn: 1, 2, 4, 5 hoặc 10 nhân lũy thừa của 10.</summary>
     static decimal Top(decimal v) { var p = 1m; while (p * 10 <= v) p *= 10; foreach (var m in new[] { 1, 2, 4, 5 }) if (v <= p * m) return p * m; return p * 10; }
     static string Short(decimal v) => v >= 1_000_000 ? Texts.Number(v / 1_000_000) + " tr" : v >= 1000 ? Texts.Number(v / 1000) + " k" : Texts.Number(v);

@@ -78,8 +78,11 @@ var app = builder.Build();
 
 using (var scope = app.Services.CreateScope())
 {
+    // Vừa bật máy thì MySQL có thể chưa sẵn sàng.
+    if (Microsoft.Extensions.Hosting.WindowsServices.WindowsServiceHelpers.IsWindowsService()) for (var i = 0; i < 10 && !await scope.ServiceProvider.GetRequiredService<AppDb>().Database.CanConnectAsync(); i++) await Task.Delay(2000);
     if (cfg.GetValue("Database:AutoMigrate", true)) await scope.ServiceProvider.GetRequiredService<AppDb>().Database.MigrateAsync();
     await scope.ServiceProvider.GetRequiredService<SampleData>().SeedCatalog();
+    if (cfg.GetValue("migrate", false)) { Console.WriteLine("Đã tạo bảng dữ liệu."); return 0; } // bộ cài chạy trước khi mở dịch vụ
     if (demo) { Console.WriteLine("Đang chuẩn bị chợ trình diễn…"); await scope.ServiceProvider.GetRequiredService<DemoData>().Fill(DateTime.UtcNow); }
 }
 
@@ -111,7 +114,7 @@ app.MapStaticAssets();
 app.MapFallbackToFile("index.html");
 if (demo) app.Lifetime.ApplicationStarted.Register(() =>
 {
-    var url = app.Urls.First().Replace("0.0.0.0", "localhost"); Console.WriteLine($"Chợ trình diễn đã sẵn sàng ở {url}. Đóng cửa sổ này để tắt.");
+    var url = app.Urls.First().Replace("0.0.0.0", "localhost") + "/dang-nhap"; Console.WriteLine($"Chợ trình diễn đã sẵn sàng ở {url}. Đóng cửa sổ này để tắt.");
     if (OperatingSystem.IsWindows() && Environment.UserInteractive) try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); } catch (System.ComponentModel.Win32Exception) { /* Máy không có trình duyệt mặc định. */ }
 });
 app.Run();

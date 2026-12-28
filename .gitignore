@@ -6,3 +6,4 @@ App_Data/
 *.pem
 TestResults/
 appsettings.Local.json
+dist/

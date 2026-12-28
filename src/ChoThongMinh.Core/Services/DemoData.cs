@@ -7,12 +7,12 @@ using MySql.Data.MySqlClient;
 namespace ChoThongMinh.Core.Services;
 
 /// <summary>
-/// Chợ trình diễn: sáu quầy và năm tuần bán hàng do máy sinh ra. Mọi con số là số mẫu, không phải khảo sát hay doanh thu thật.
+/// Chợ trình diễn: sáu quầy và hai tháng bán hàng do máy sinh ra. Mọi con số là số mẫu, không phải khảo sát hay doanh thu thật.
 /// Nằm ở cơ sở dữ liệu riêng tên kết thúc bằng _demo nên không bao giờ lẫn với dữ liệu thật.
 /// </summary>
 public class DemoData(AppDb db)
 {
-    public const string Suffix = "_demo", Password = "trinhdien"; const int Days = 35, Vn = 7;
+    public const string Suffix = "_demo", Password = "trinhdien"; const int Days = 61, Vn = 7; // đủ hai kỳ 30 ngày để so sánh
     public static readonly DemoDto Info = new(
     [
         new("Người bán ở quầy", "0900000002", Password, "ban-hang"),

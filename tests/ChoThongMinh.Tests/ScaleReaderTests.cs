@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using System.Text;
 using ChoThongMinh.Contracts;
 using ChoThongMinh.ScaleAgent;
@@ -6,6 +7,19 @@ namespace ChoThongMinh.Tests;
 
 public class ScaleReaderTests
 {
+    [Fact]
+    public void Installer_fills_the_real_scale_json()
+    {
+        var file = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(file, ScaleConfig.Fill(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "scale.json")), @"\\.\COM12", "4800", "http://192.168.1.10:5080", "khoa", "MFk+/w=="));
+            var s = new ConfigurationBuilder().AddJsonFile(file).Build().Get<ScaleSettings>()!;
+            Assert.Equal((@"\\.\COM12", 4800, "http://192.168.1.10:5080", "khoa", "MFk+/w==", "http://localhost:5081"), (s.Port, s.Baud, s.Server, s.Key, s.PublicKey, s.Listen)); Assert.Equal(["http://192.168.1.10:5080"], s.Origins);
+        }
+        finally { File.Delete(file); }
+    }
+
     class Clock : TimeProvider { public long Ms = 1000; public override long TimestampFrequency => 1000; public override long GetTimestamp() => Ms; }
     static (ScaleReader R, Clock C) New(Action<ScaleSettings>? set = null) { var s = new ScaleSettings(); set?.Invoke(s); var c = new Clock(); return (new(s, c), c); }
     static void Send(ScaleReader r, string s) => r.Feed(Encoding.ASCII.GetBytes(s));

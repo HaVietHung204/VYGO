@@ -45,6 +45,14 @@ Trạng thái: **Xong**, **Đang làm**, **Chưa làm**, **Chờ** (cần thứ 
 | Tự cập nhật nhiều cân | Cân tự nhận bản mới, lỗi thì quay về bản cũ | Xong; chưa thử trên Windows |
 | App điện thoại | Dùng lại thư viện giao diện `ChoThongMinh.Ui` | Đã viết cho Android, dựng được APK. Máy ảo đã mở đúng màn hình nối máy chủ. Phần sau đó (đăng nhập, bán hàng, micro, camera) chưa thử trong app, cần điện thoại thật |
 
+## Đợt 5: Đem đi trình diễn
+
+| Việc | Xong khi | Trạng thái |
+|---|---|---|
+| Chế độ trình diễn | Một lần bấm là có chợ mẫu, số liệu tới hôm nay, không lẫn dữ liệu thật | Xong |
+| Bộ cài cho Windows | Bấm đúp là cài được máy chủ hoặc máy cân, cài đè và gỡ không mất dữ liệu | Xong; mới thử bằng Wine, chưa thử trên Windows thật |
+| Bộ đo AI | Từ thư mục ảnh ra tỷ lệ đúng, sai và tốc độ | Xong; cần ảnh hàng thật ở chợ |
+
 ## Cần hỏi trước khi bán cho chợ thật
 
 - **Đo lường:** cân dùng để mua bán có thể phải kiểm định. Nên mua cân đã kiểm định rồi nối vào, không tự chế phần đo. Hỏi cơ quan đo lường địa phương.

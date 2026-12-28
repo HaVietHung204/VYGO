@@ -8,6 +8,7 @@ using ChoThongMinh.ScaleAgent;
 // Đọc số từ cân thật qua cổng COM rồi đưa cho màn hình cân trên cùng máy.
 //   dotnet run --project src/ChoThongMinh.ScaleAgent                    đọc cân theo scale.json
 //   dotnet run --project src/ChoThongMinh.ScaleAgent -- --fake COM5     giả làm cân, gửi số ra COM5 (dùng cặp cổng COM ảo để thử)
+//   ... -- --config đường-dẫn\scale.json                                đọc cài đặt ở chỗ khác; bộ cài dùng cách này
 //   ... -- --new-key khoa.pem                                           tạo khóa ký bản cập nhật, in ra khóa công khai
 //   ... -- --pack thư-mục-publish 1.1.0 win-x64 khoa.pem                đóng gói bản cập nhật để tải lên trang Quản trị
 static class App
@@ -24,18 +25,23 @@ static class App
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException or ArgumentException) { Console.Error.WriteLine(e.Message); return 1; }
 
-        var child = args is ["--child", _]; var configFile = child ? args[1] : Path.Combine(AppContext.BaseDirectory, "scale.json"); if (child) args = [];
+        var child = args is ["--child", _]; var configFile = child || args is ["--config", _] ? Path.GetFullPath(args[1]) : Path.Combine(AppContext.BaseDirectory, "scale.json"); if (child || args is ["--config", _]) args = [];
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args, ContentRootPath = AppContext.BaseDirectory });
         builder.Configuration.AddJsonFile(configFile, true).AddCommandLine(args);
         builder.Logging.SetMinimumLevel(LogLevel.Warning);
         var cfg = builder.Configuration.Get<ScaleSettings>() ?? new();
+        if (!child && cfg.Server != "" && Microsoft.Extensions.Hosting.WindowsServices.WindowsServiceHelpers.IsWindowsService())
+        {
+            var host = Host.CreateApplicationBuilder(); host.Services.AddWindowsService(o => o.ServiceName = "ChoThongMinhCan").AddHostedService(_ => new KeeperService(new Keeper(cfg, AppContext.BaseDirectory, configFile)));
+            await host.Build().RunAsync(); return 0;
+        }
         if (!child && cfg.Server != "")
         {
             using var stop = new CancellationTokenSource(); Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); };
             using var term = System.Runtime.InteropServices.PosixSignalRegistration.Create(System.Runtime.InteropServices.PosixSignal.SIGTERM, c => { c.Cancel = true; stop.Cancel(); });
             await new Keeper(cfg, AppContext.BaseDirectory, configFile).Run(stop.Token); return 0;
         }
-        builder.WebHost.UseUrls(cfg.Listen); var running = Release.VersionOf(AppContext.BaseDirectory);
+        builder.Host.UseWindowsService(o => o.ServiceName = "ChoThongMinhCan"); builder.WebHost.UseUrls(cfg.Listen); var running = Release.VersionOf(AppContext.BaseDirectory);
         var app = builder.Build(); var reader = new ScaleReader(cfg, TimeProvider.System);
         app.UseWebSockets();
         app.MapGet("/", () => Results.Text($"Cổng: {cfg.Port}, {cfg.Baud}\nCác cổng trên máy: {string.Join(", ", SerialPort.GetPortNames())}\nĐang đọc: {Show(reader.Current)}\nDòng cuối cân gửi: \"{reader.LastLine}\"\n\nTải lại trang để xem số mới.", "text/plain", Encoding.UTF8));
@@ -104,3 +110,5 @@ static class App
         }
     }
 }
+
+sealed class KeeperService(Keeper keeper) : BackgroundService { protected override Task ExecuteAsync(CancellationToken ct) => keeper.Run(ct); }

@@ -27,6 +27,57 @@ Bảng dữ liệu được tạo và nâng cấp tự động khi khởi độn
 
 Mật khẩu `cho_dev_local` chỉ dùng trên máy lập trình. Khi đưa lên mạng: đổi mật khẩu MySQL, đặt chuỗi kết nối bằng biến môi trường `ConnectionStrings__Main`, dùng HTTPS và đặt `ASPNETCORE_ENVIRONMENT=Production`.
 
+## Bộ cài cho Windows
+
+Đóng gói bằng một lệnh, ra tệp `dist/ChoThongMinh-cai-dat.zip`:
+
+```
+dotnet publish src/ChoThongMinh.Setup
+```
+
+Chép tệp zip sang máy cần cài, giải nén, bấm đúp `CaiDat.exe` rồi chọn:
+
+1. **Máy chủ:** cần MySQL đã cài sẵn. Bộ cài hỏi mật khẩu `root` để tạo cơ sở dữ liệu, không lưu lại mật khẩu này.
+2. **Máy cân:** cắm cân trước khi cài, bộ cài sẽ hiện các cổng COM đang có.
+3. **Cả hai** trên một máy.
+4. **Gỡ:** dữ liệu được giữ lại.
+
+- Không cần cài .NET. Chương trình chạy nền và tự chạy khi bật máy.
+- Muốn cập nhật thì chạy bộ cài mới đè lên, dữ liệu và cài đặt giữ nguyên.
+- Chương trình ở `C:\Program Files\ChoThongMinh`. Dữ liệu, ảnh và sao lưu ở `C:\ProgramData\ChoThongMinh`.
+- Bộ cài chưa có chữ ký số nên Windows sẽ cảnh báo; bấm **More info**, **Run anyway**.
+- Máy đang lập trình mà cài thêm thì chọn cơ sở dữ liệu và cổng web khác, để hai bản không dùng chung.
+- Đã phát chương trình đọc cân bản mới qua mạng thì đóng gói kèm số bản, ví dụ `-p:ScaleVersion=1.2.0`, để cân không tải lại bản cũ.
+
+## Trình diễn
+
+Tạo một chợ mẫu gồm 6 quầy và 2 tháng bán hàng, nằm ở cơ sở dữ liệu riêng nên không đụng tới dữ liệu thật:
+
+```
+dotnet run --project src/ChoThongMinh.Api -- --demo true
+```
+
+Mở http://localhost:5090/dang-nhap rồi bấm chọn vai. Đã cài bằng bộ cài thì bấm **Chợ thông minh - Trình diễn** trên màn hình nền. Mỗi lần mở, chương trình tự thêm số liệu tới hôm nay. Dùng `--demo new` để làm lại từ đầu.
+
+- Trang nào cũng có dải vàng ghi đây là số mẫu. Đừng đưa các con số này vào hồ sơ gọi vốn như doanh thu thật.
+- Trước buổi trình diễn: bật camera một lần để tải mô hình AI, rồi dạy mỗi món 3 đến 5 lần bằng hàng thật.
+- Quầy mẫu chưa có số tài khoản. Muốn cho xem mã QR thì nhập tài khoản của bạn ở **Thông tin quầy**.
+
+## Đo AI nhận món
+
+Chụp ảnh hàng thật, mỗi món một thư mục, tên thư mục là tên món:
+
+```
+D:\anh\Cà chua\1.jpg
+D:\anh\Cà chua\2.jpg
+D:\anh\Khoai tây\1.jpg
+dotnet run --project src/ChoThongMinh.Api -- --measure D:\anh
+```
+
+Kết quả ghi thành tệp HTML trong chính thư mục ảnh: tỷ lệ tự chọn đúng, chọn sai, hỏi lại, món nào hay nhầm với món nào và tốc độ. Nên có từ 10 ảnh mỗi món, chụp từ trên xuống như camera của cân, vào nhiều lúc khác nhau.
+
+Nhận món trên cân chạy bằng CPU. Đang bật Ollama thì lệnh đo thêm mô hình đọc ảnh, phần này chạy trên card đồ họa.
+
 ## Màn hình cân
 
 Vào **Bán hàng**, chọn quầy, bấm **Mở màn hình cân** (địa chỉ `/can/{mã quầy}`). Bấm F11 để xem toàn màn hình.
@@ -151,6 +202,7 @@ AI chỉ đề xuất món. Giá, tổng tiền, giới hạn số tiền và da
 | `src/ChoThongMinh.Core` | Bảng dữ liệu, nghiệp vụ, phân quyền |
 | `src/ChoThongMinh.Api` | API `/api/v1` |
 | `src/ChoThongMinh.ScaleAgent` | Chương trình đọc cân thật qua cổng COM, chạy trên máy gắn cân |
+| `src/ChoThongMinh.Setup` | Bộ cài cho Windows |
 | `src/ChoThongMinh.Ui` | Giao diện dùng chung (web bây giờ, .NET MAUI sau này) |
 | `src/ChoThongMinh.Web` | Vỏ chạy trên trình duyệt |
 | `tests/ChoThongMinh.Tests` | Kiểm thử trên MySQL thật, tự tạo và xóa cơ sở dữ liệu tạm |

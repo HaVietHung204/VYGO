@@ -11,6 +11,7 @@
     <ProjectReference Include="..\..\src\ChoThongMinh.ScaleAgent\ChoThongMinh.ScaleAgent.csproj" />
     <ProjectReference Include="..\..\src\ChoThongMinh.Ui\ChoThongMinh.Ui.csproj" />
   </ItemGroup>
+  <ItemGroup><Compile Include="..\..\src\ChoThongMinh.Setup\ScaleConfig.cs" /></ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>

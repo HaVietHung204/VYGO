@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Bộ cài cho Windows. Đóng gói bằng một lệnh, máy nào cũng chạy được:
+       dotnet publish src/ChoThongMinh.Setup
+       Kết quả: dist/ChoThongMinh-cai-dat.zip -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>CaiDat</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <DebugType>none</DebugType>
+    <DistDir>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../dist/'))</DistDir>
+    <PublishDir>$(DistDir)ChoThongMinh/</PublishDir>
+    <!-- Số bản của chương trình đọc cân trong bộ cài, để cân không tải lại bản cũ hơn. -->
+    <ScaleVersion>1.0.0</ScaleVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="MySql.Data" Version="26.10.0" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+  </ItemGroup>
+  <Target Name="ClearOld" BeforeTargets="PrepareForPublish"><RemoveDir Directories="$(PublishDir)" /></Target>
+  <Target Name="PackAll" AfterTargets="Publish">
+    <Exec Command="dotnet publish &quot;$(MSBuildThisFileDirectory)../ChoThongMinh.Api&quot; -c Release -r win-x64 --self-contained -p:DebugType=none -o &quot;$(PublishDir)may-chu&quot;" />
+    <Exec Command="dotnet publish &quot;$(MSBuildThisFileDirectory)../ChoThongMinh.ScaleAgent&quot; -c Release -r win-x64 --self-contained -p:DebugType=none -o &quot;$(PublishDir)may-can&quot;" />
+    <Delete Files="$(PublishDir)may-chu/appsettings.Development.json;$(PublishDir)may-chu/appsettings.Local.json" />
+    <!-- Thư viện AI kéo theo bản cho hệ khác và tệp của lập trình viên. -->
+    <ItemGroup><_Extra Include="$(PublishDir)may-chu/runtimes/**" Exclude="$(PublishDir)may-chu/runtimes/win-x64/**" /><_Extra Include="$(PublishDir)may-chu/*.lib;$(PublishDir)may-chu/*.pdb;$(PublishDir)may-chu/*.h" /></ItemGroup>
+    <Delete Files="@(_Extra)" />
+    <WriteLinesToFile File="$(PublishDir)may-can/version.txt" Lines="$(ScaleVersion)" Overwrite="true" />
+    <ZipDirectory SourceDirectory="$(PublishDir)" DestinationFile="$(DistDir)ChoThongMinh-cai-dat.zip" Overwrite="true" />
+    <Message Importance="high" Text="Bộ cài: $(DistDir)ChoThongMinh-cai-dat.zip" />
+  </Target>
+</Project>
