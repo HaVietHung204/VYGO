@@ -27,6 +27,33 @@
             <label class="check"><InputCheckbox @bind-Value="_m.IsActive" /> Đang hoạt động</label>
             <button class="main" disabled="@Busy">Lưu chợ</button></EditForm>
     }
+    else if (_tab == "can")
+    {
+        <h2>Các cân đang dùng</h2>
+        @if (_key is { } nk) { <p class="note">Khóa của cân: <b>@nk.Key</b><br />Ghi vào <b>Key</b> trong scale.json trên máy cân, và ghi <b>Server</b> là @Api.Server. Khóa này chỉ hiện một lần.</p> }
+        @if (_scales.Count == 0) { <p class="empty">Chưa có cân nào. Thêm cân để biết cân nào đang hỏng và để cân tự nhận bản mới.</p> }
+        <ul class="log">@foreach (var d in _scales)
+        {
+            var on = d.SeenAt > DateTime.UtcNow.AddMinutes(-3);
+            <li><span><b>@d.Name</b>@(d.Pilot ? " (cân thử)" : "")<br /><small>@(d.SeenAt is { } at ? $"Bản {d.Version}, {d.Platform}. Báo về lúc {at.ToLocalTime():HH:mm dd/MM}" : "Chưa báo về lần nào")</small>
+                @if (d.Error is not null) { <br /><small class="seen">@d.Error</small> } @if (d.Note is not null) { <br /><small>@d.Note</small> }</span>
+                <em class="@(!on ? "st-Rejected" : d.Error is null ? "st-Active" : "st-Pending")">@(!on ? "Mất liên lạc" : d.Error is null ? "Tốt" : "Có lỗi")</em>
+                <span class="row"><button @onclick="() => Pilot(d)" disabled="@Busy">@(d.Pilot ? "Thôi làm cân thử" : "Chọn làm cân thử")</button><button @onclick="() => NewKey(d)" disabled="@Busy">Đổi khóa</button>
+                @if (_sel == d.Id) { <button class="danger" @onclick="() => DropScale(d)" disabled="@Busy">Chắc chắn xóa</button> } else { <button @onclick="() => _sel = d.Id">Xóa</button> }</span></li>
+        }</ul>
+        <form class="search" @onsubmit="AddScale" @onsubmit:preventDefault><input placeholder="Tên cân, ví dụ Quầy A12" aria-label="Tên cân" maxlength="100" @bind="_scale" /><button class="main" disabled="@Busy">Thêm cân</button></form>
+        <h2>Bản cập nhật chương trình đọc cân</h2>
+        <p class="hint">Phát cho cân thử trước. Khi có cân chạy ổn mới phát được cho tất cả. Cân chỉ đổi bản lúc rảnh, bản mới bị lỗi thì tự quay về bản cũ. Màn hình bán hàng luôn theo bản trên máy chủ nên không cần tải ở đây.</p>
+        <label class="file">Tải gói cập nhật lên <InputFile OnChange="UploadRelease" accept=".zip" disabled="@Busy" /></label>
+        <ul class="log">@foreach (var r in _releases)
+        {
+            <li><b>@r.Version</b><span>@r.Platform, @Texts.Number(Math.Round(r.Size / 1048576m, 1)) MB<br /><small>@r.Running cân đang chạy bản này</small></span>
+                <em class="@(r.Stage == ReleaseStage.All ? "st-Active" : "st-Pending")">@(r.Stage switch { ReleaseStage.All => "Phát cho tất cả", ReleaseStage.Pilot => "Chỉ cân thử", _ => "Chưa phát" })</em>
+                <span class="row">@if (r.Stage == ReleaseStage.Held) { <button class="main" @onclick="() => Stage(r, ReleaseStage.Pilot)" disabled="@Busy">Phát cho cân thử</button> }
+                @if (r.Stage == ReleaseStage.Pilot) { <button class="main" @onclick="() => Stage(r, ReleaseStage.All)" disabled="@(Busy || r.Running == 0)">Phát cho tất cả</button> }
+                @if (r.Stage != ReleaseStage.Held) { <button class="danger" @onclick="() => Stage(r, ReleaseStage.Held)" disabled="@Busy">Dừng phát</button> }</span></li>
+        }</ul>
+    }
     else if (_tab == "sao-luu")
     {
         @if (_backup is { } b)
@@ -72,7 +99,7 @@ else { <h1>Quản trị</h1><p>Bạn không có quyền vào trang này.</p> }
     string _tab = "quay", _q = ""; string? _temp; Guid _market; Guid? _mid, _sel, _cid; int _total;
     List<MarketDto> _markets = []; List<StallDto> _stalls = []; IReadOnlyList<UserDto> _users = []; List<CategoryDto> _cats = []; IReadOnlyList<CatalogProductDto> _products = [];
     SaveMarketRequest _m = new(); AssignRoleRequest _role = new() { Role = Role.MarketManager }; SaveCatalogProductRequest _c = new();
-    IEnumerable<(string, string)> Tabs => Api.IsAdmin ? [("quay", "Quầy"), ("cho", "Chợ"), ("nguoi-dung", "Người dùng"), ("danh-muc", "Danh mục chuẩn"), ("sao-luu", "Sao lưu")] : [("quay", "Quầy")];
+    IEnumerable<(string, string)> Tabs => Api.IsAdmin ? [("quay", "Quầy"), ("cho", "Chợ"), ("nguoi-dung", "Người dùng"), ("danh-muc", "Danh mục chuẩn"), ("can", "Cân"), ("sao-luu", "Sao lưu")] : [("quay", "Quầy")];
     bool Managed(MarketDto m) => Api.IsAdmin || Api.User!.Roles.Any(r => r.Role == Role.MarketManager && r.MarketId == m.Id);
 
     protected override async Task OnInitializedAsync()
@@ -88,16 +115,30 @@ else { <h1>Quản trị</h1><p>Bạn không có quyền vào trang này.</p> }
         while (Busy) await Task.Delay(50);
         await Run(async () =>
         {
-            if (t != _tab) { _q = ""; _temp = null; }
+            if (t != _tab) { _q = ""; _temp = null; _key = null; _sel = null; }
             _tab = t;
             if (t == "quay" && _market != default) _stalls = (await Api.Get<List<StallDto>>($"markets/{_market}/stalls")).OrderBy(s => s.Status).ToList();
             if (t == "nguoi-dung") await Users();
+            if (t == "can") await Scales();
             if (t == "sao-luu") _backup = await Api.Get<BackupStatusDto>("backups");
             if (t == "danh-muc") { _cats = await Api.Get<List<CategoryDto>>("catalog/categories"); await Catalog(); }
         });
     }
     Task Status(StallDto s, StallStatus st) => Run(async () => { await Api.Put($"stalls/{s.Id}/status", new SetStallStatusRequest { Status = st }); _stalls = await Api.Get<List<StallDto>>($"markets/{_market}/stalls"); }, st.Name());
     Task SaveMarket() => Run(async () => { if (_mid is null) await Api.Post("markets", _m); else await Api.Put($"markets/{_mid}", _m); _mid = null; _m = new(); await LoadMarkets(); if (_market == default) _market = _markets[0].Id; }, "Đã lưu chợ");
+    List<ScaleDeviceDto> _scales = []; List<ScaleReleaseDto> _releases = []; ScaleKeyDto? _key; string _scale = "";
+    async Task Scales() { _scales = await Api.Get<List<ScaleDeviceDto>>("scales"); _releases = await Api.Get<List<ScaleReleaseDto>>("scales/releases"); }
+    Task AddScale() => Run(async () => { _key = await Api.Post<ScaleKeyDto>("scales", new SaveScaleDeviceRequest { Name = _scale }); _scale = ""; await Scales(); }, "Đã thêm cân");
+    Task NewKey(ScaleDeviceDto d) => Run(async () => _key = await Api.Post<ScaleKeyDto>($"scales/{d.Id}/key", new { }), "Khóa cũ hết dùng được");
+    Task Pilot(ScaleDeviceDto d) => Run(async () => { await Api.Put($"scales/{d.Id}", new SaveScaleDeviceRequest { Name = d.Name, Pilot = !d.Pilot }); await Scales(); });
+    Task DropScale(ScaleDeviceDto d) => Run(async () => { await Api.Delete($"scales/{d.Id}"); _sel = null; await Scales(); }, "Đã xóa cân");
+    Task Stage(ScaleReleaseDto r, ReleaseStage s) => Run(async () => { await Api.Put($"scales/releases/{r.Id}/stage", new SetReleaseStageRequest { Stage = s }); await Scales(); });
+    Task UploadRelease(InputFileChangeEventArgs e) => Run(async () =>
+    {
+        try { using var ms = new MemoryStream(); await e.File.OpenReadStream(200L * 1024 * 1024).CopyToAsync(ms); await Api.Upload("scales/releases", ms.ToArray(), "can.zip"); }
+        catch (IOException) { throw new ApiException(0, "file", "Không đọc được tệp này, hoặc tệp lớn hơn 200 MB."); }
+        await Scales();
+    }, "Đã tải lên. Hãy phát cho cân thử trước");
     BackupStatusDto? _backup;
     Task BackupNow() => Run(async () => _backup = await Api.Post<BackupStatusDto>("backups", new { }, 300), "Đã sao lưu");
     async Task Users() => _users = (await Api.Get<Page<UserDto>>($"users?q={Uri.EscapeDataString(_q)}")).Items;

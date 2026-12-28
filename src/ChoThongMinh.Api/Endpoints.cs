@@ -7,7 +7,7 @@ namespace ChoThongMinh.Api;
 
 public static class Endpoints
 {
-    const string Cookie = "ctm_refresh", WebHeader = "X-Client";
+    const string Cookie = "ctm_refresh", WebHeader = "X-Client"; const long MaxRelease = 200L * 1024 * 1024;
 
     static bool IsWeb(HttpContext c) => c.Request.Headers[WebHeader] == "web";
 
@@ -62,6 +62,23 @@ public static class Endpoints
         var backups = api.MapGroup("/backups").WithTags("Sao lưu");
         backups.MapGet("", async (Access a, BackupService s) => { await a.RequireAdmin(); return s.Status(); });
         backups.MapPost("", async (Access a, BackupService s, CancellationToken ct) => { await a.RequireAdmin(); await s.Run(ct); return s.Status(); });
+
+        var scales = api.MapGroup("/scales").WithTags("Máy cân");
+        scales.MapGet("", (ScaleFleetService s) => s.Devices());
+        scales.MapPost("", (SaveScaleDeviceRequest r, ScaleFleetService s) => s.Add(r));
+        scales.MapPut("/{id:guid}", async (Guid id, SaveScaleDeviceRequest r, ScaleFleetService s) => { await s.Update(id, r); return Results.NoContent(); });
+        scales.MapPost("/{id:guid}/key", (Guid id, ScaleFleetService s) => s.ChangeKey(id));
+        scales.MapDelete("/{id:guid}", async (Guid id, ScaleFleetService s) => { await s.Delete(id); return Results.NoContent(); });
+        scales.MapGet("/releases", (ScaleFleetService s) => s.Releases());
+        scales.MapPost("/releases", async (IFormFile file, ScaleFleetService s, CancellationToken ct) => { await using var f = file.OpenReadStream(); await s.Upload(f, ct); return Results.NoContent(); })
+            .DisableAntiforgery().WithMetadata(new RequestSizeLimitAttribute(MaxRelease), new RequestFormLimitsAttribute { MultipartBodyLengthLimit = MaxRelease });
+        scales.MapPut("/releases/{id:guid}/stage", async (Guid id, SetReleaseStageRequest r, ScaleFleetService s) => { await s.SetStage(id, r.Stage); return Results.NoContent(); });
+
+        // Chương trình đọc cân gọi, dùng khóa riêng của từng cân thay cho đăng nhập.
+        var agent = api.MapGroup("/scale-agent").WithTags("Máy cân");
+        agent.MapPost("/heartbeat", (ScaleHeartbeat h, [FromHeader(Name = "X-Scale-Key")] string? key, ScaleFleetService s) => s.Heartbeat(key, h));
+        agent.MapGet("/releases/{id:guid}", async (Guid id, [FromHeader(Name = "X-Scale-Key")] string? key, ScaleFleetService s) => Results.File(await s.Download(key, id), "application/zip"));
+        api.MapGet("/version", (AppVersionDto v) => v).WithTags("Hệ thống");
 
         var markets = api.MapGroup("/markets").WithTags("Chợ");
         markets.MapGet("", (MarketService s) => s.List());

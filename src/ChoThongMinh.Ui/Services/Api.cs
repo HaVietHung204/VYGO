@@ -8,12 +8,29 @@ namespace ChoThongMinh.Ui.Services;
 
 public class ApiException(int status, string code, string message) : Exception(message) { public int Status => status; public string Code => code; }
 
-/// <summary>Nơi duy nhất gọi máy chủ. App sau này gọi đúng các địa chỉ này.</summary>
-public class Api(HttpClient http, LocalStore store)
+/// <summary>Phần chỉ app điện thoại mới có. Bản web không đăng ký lớp nào: trình duyệt tự giữ phiên trong cookie.</summary>
+public interface IAppHost
+{
+    /// <summary>Mã phiên, cất trong kho bảo mật của điện thoại.</summary>
+    Task<string?> GetToken();
+    Task SetToken(string? token);
+    /// <summary>Mở màn hình nhập địa chỉ máy chủ.</summary>
+    void ChangeServer();
+}
+
+/// <summary>Nơi duy nhất gọi máy chủ, dùng chung cho web và app.</summary>
+public class Api(HttpClient http, LocalStore store, IAppHost? app = null)
 {
     const string Me = "ctm_toi"; string? _token; DateTime _expires; Task<bool>? _refreshing;
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
+    /// <summary>Địa chỉ máy chủ, không có gạch chéo cuối.</summary>
+    public string Server => http.BaseAddress!.GetLeftPart(UriPartial.Authority);
+    public bool IsApp => app is not null;
+    public void ChangeServer() => app?.ChangeServer();
+    /// <summary>Địa chỉ ảnh. App không nằm trên máy chủ nên phải ghi đủ.</summary>
+    public string? Image(string? path) => path is null || app is null ? path : Server + path;
+    async Task<RefreshRequest> Token() => new() { RefreshToken = app is null ? null : await app.GetToken() };
     public MeDto? User { get; private set; }
     public bool Ready { get; private set; }
     public event Action? Changed;
@@ -29,7 +46,8 @@ public class Api(HttpClient http, LocalStore store)
     {
         try
         {
-            var r = await Raw(HttpMethod.Post, "auth/refresh", JsonContent.Create(new RefreshRequest()));
+            var t = await Token(); if (IsApp && t.RefreshToken is null) { await Set(null); return false; }
+            var r = await Raw(HttpMethod.Post, "auth/refresh", JsonContent.Create(t));
             if (r.StatusCode == HttpStatusCode.Unauthorized) { await Set(null); return false; }
             if (!r.IsSuccessStatusCode) throw await Error(r);
             await Set(await r.Content.ReadFromJsonAsync<AuthResponse>(Json)); return true;
@@ -37,12 +55,12 @@ public class Api(HttpClient http, LocalStore store)
         finally { _refreshing = null; }
     }
 
-    async Task Set(AuthResponse? r) { _token = r?.AccessToken; _expires = r?.AccessTokenExpiresAt ?? default; User = r?.User; if (User is null) await store.Remove(Me); else await store.Set(Me, User); Changed?.Invoke(); }
+    async Task Set(AuthResponse? r) { if (app is not null) await app.SetToken(r?.RefreshToken); _token = r?.AccessToken; _expires = r?.AccessTokenExpiresAt ?? default; User = r?.User; if (User is null) await store.Remove(Me); else await store.Set(Me, User); Changed?.Invoke(); }
 
     async Task<HttpResponseMessage> Raw(HttpMethod m, string url, HttpContent? body, int seconds = 20)
     {
         var q = new HttpRequestMessage(m, "api/v1/" + url) { Content = body };
-        q.Headers.Add("X-Client", "web");
+        if (!IsApp) q.Headers.Add("X-Client", "web");
         if (_token is not null) q.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
         try { return await http.SendAsync(q, limit.Token); }
@@ -87,7 +105,7 @@ public class Api(HttpClient http, LocalStore store)
 
     /// <summary>Đăng nhập, đăng ký, cài đặt, đổi mật khẩu đều trả về phiên mới.</summary>
     public async Task SignIn(string path, object body) => await Set(await Post<AuthResponse>("auth/" + path, body));
-    public async Task SignOut() { try { await Post("auth/logout", new RefreshRequest()); } finally { await Set(null); } }
+    public async Task SignOut() { try { await Post("auth/logout", await Token()); } finally { await Set(null); } }
     public async Task Reload() { User = await Get<MeDto>("me"); Changed?.Invoke(); }
 }
 

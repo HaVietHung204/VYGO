@@ -13,5 +13,7 @@
   "Pattern": "",
   // Trang web nào được đọc số cân.
   "Origins": [ "http://localhost:5080" ],
-  "Listen": "http://localhost:5081"
+  "Listen": "http://localhost:5081",
+  // Tự cập nhật. Server: địa chỉ máy chủ, để trống là tắt. Key: lấy ở trang Quản trị, thẻ Cân. PublicKey: do lệnh --new-key in ra.
+  "Server": "", "Key": "", "PublicKey": ""
 }

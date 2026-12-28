@@ -42,7 +42,7 @@ Trạng thái: **Xong**, **Đang làm**, **Chưa làm**, **Chờ** (cần thứ 
 | Việc | Xong khi | Trạng thái |
 |---|---|---|
 | Tự biết tiền đã về | Giao dịch khớp đúng hóa đơn thì tự xác nhận | Chờ: chọn dịch vụ báo có và mở tài khoản |
-| Tự cập nhật nhiều cân | Cân tự nhận bản mới, lỗi thì quay về bản cũ | Chưa làm |
+| Tự cập nhật nhiều cân | Cân tự nhận bản mới, lỗi thì quay về bản cũ | Xong; chưa thử trên Windows |
 | App điện thoại | Dùng lại thư viện giao diện `ChoThongMinh.Ui` | Chưa làm |
 
 ## Cần hỏi trước khi bán cho chợ thật

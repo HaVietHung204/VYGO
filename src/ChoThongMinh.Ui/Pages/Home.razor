@@ -23,7 +23,7 @@ else if (StallId is null)
     @foreach (var p in _items)
     {
         <li class="@(p.Availability == Availability.OutOfStock ? "out" : "")">
-            @if (p.ImageUrl is not null) { <img src="@p.ImageUrl" alt="" loading="lazy" /> }
+            @if (p.ImageUrl is not null) { <img src="@Api.Image(p.ImageUrl)" alt="" loading="lazy" /> }
             <div><b>@p.Name</b>@if (StallId is null) { <a href="@($"quay-hang/{p.StallId}")">@p.StallCode, @p.StallName</a> }<small>@p.Availability.Name(). Giá báo @Ago(p.PriceUpdatedAt)</small></div>
             <span class="price">@Texts.Money(p.Price)<small>/@p.Unit.Name()</small></span>
             @if (p.Availability != Availability.OutOfStock && (_stall?.MarketId ?? _market) is { } m) { <Quantity Product="p" Market="m" /> }

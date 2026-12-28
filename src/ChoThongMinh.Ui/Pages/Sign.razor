@@ -16,6 +16,7 @@
     </EditForm>
     @if (Mode == "dang-nhap") { <p>Chưa có tài khoản? <a href="@("dang-ky" + new Uri(Nav.Uri).Query)">Đăng ký</a></p> }
     else if (Mode == "dang-ky") { <p>Đã có tài khoản? <a href="@("dang-nhap" + new Uri(Nav.Uri).Query)">Đăng nhập</a></p> }
+    @if (Api.IsApp) { <p>Máy chủ: @Api.Server <button @onclick="Api.ChangeServer">Đổi</button></p> }
 </section>
 @code {
     [SupplyParameterFromQuery(Name = "ve")] public string? Back { get; set; }

@@ -148,6 +148,30 @@ public class StockMovement : Entity
     public User CreatedBy { get; set; } = null!;
 }
 
+/// <summary>Một máy cân đang dùng, tự báo về máy chủ để nhận bản mới.</summary>
+public class ScaleDevice : Entity
+{
+    public string Name { get; set; } = "";
+    /// <summary>Chỉ giữ mã băm. Khóa thật hiện một lần khi tạo.</summary>
+    public string KeyHash { get; set; } = "";
+    public bool Pilot { get; set; }
+    public string Version { get; set; } = "";
+    public string Platform { get; set; } = "";
+    public DateTime? SeenAt { get; set; }
+    public string? Error { get; set; }
+    public string? Note { get; set; }
+}
+
+public class ScaleRelease : Entity
+{
+    public string Version { get; set; } = "";
+    public string Platform { get; set; } = "";
+    public string Sha256 { get; set; } = "";
+    public string Signature { get; set; } = "";
+    public long Size { get; set; }
+    public ReleaseStage Stage { get; set; } = ReleaseStage.Held;
+}
+
 /// <summary>Nhật ký chỉ thêm, không sửa, không xóa.</summary>
 public class AuditLog : Entity
 {

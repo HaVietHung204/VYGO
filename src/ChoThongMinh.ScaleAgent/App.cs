@@ -8,6 +8,8 @@ using ChoThongMinh.ScaleAgent;
 // Đọc số từ cân thật qua cổng COM rồi đưa cho màn hình cân trên cùng máy.
 //   dotnet run --project src/ChoThongMinh.ScaleAgent                    đọc cân theo scale.json
 //   dotnet run --project src/ChoThongMinh.ScaleAgent -- --fake COM5     giả làm cân, gửi số ra COM5 (dùng cặp cổng COM ảo để thử)
+//   ... -- --new-key khoa.pem                                           tạo khóa ký bản cập nhật, in ra khóa công khai
+//   ... -- --pack thư-mục-publish 1.1.0 win-x64 khoa.pem                đóng gói bản cập nhật để tải lên trang Quản trị
 static class App
 {
     static async Task<int> Main(string[] args)
@@ -15,14 +17,29 @@ static class App
         Console.OutputEncoding = Encoding.UTF8;
         if (args is ["--fake", var port]) { await Fake(port); return 0; }
 
+        try
+        {
+            if (args is ["--new-key", var keyFile]) { Console.WriteLine($"Khóa công khai, ghi vào PublicKey trong scale.json:\n{Release.NewKey(keyFile)}\nCất {keyFile} thật kỹ và sao lưu. Đừng đưa lên máy chủ hay git."); return 0; }
+            if (args is ["--pack", var folder, var version, var platform, var key]) { Console.WriteLine("Đã tạo " + Release.Pack(folder, version, platform, key, ".")); return 0; }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException or ArgumentException) { Console.Error.WriteLine(e.Message); return 1; }
+
+        var child = args is ["--child", _]; var configFile = child ? args[1] : Path.Combine(AppContext.BaseDirectory, "scale.json"); if (child) args = [];
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args, ContentRootPath = AppContext.BaseDirectory });
-        builder.Configuration.AddJsonFile("scale.json", true).AddCommandLine(args);
+        builder.Configuration.AddJsonFile(configFile, true).AddCommandLine(args);
         builder.Logging.SetMinimumLevel(LogLevel.Warning);
         var cfg = builder.Configuration.Get<ScaleSettings>() ?? new();
-        builder.WebHost.UseUrls(cfg.Listen);
+        if (!child && cfg.Server != "")
+        {
+            using var stop = new CancellationTokenSource(); Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); };
+            using var term = System.Runtime.InteropServices.PosixSignalRegistration.Create(System.Runtime.InteropServices.PosixSignal.SIGTERM, c => { c.Cancel = true; stop.Cancel(); });
+            await new Keeper(cfg, AppContext.BaseDirectory, configFile).Run(stop.Token); return 0;
+        }
+        builder.WebHost.UseUrls(cfg.Listen); var running = Release.VersionOf(AppContext.BaseDirectory);
         var app = builder.Build(); var reader = new ScaleReader(cfg, TimeProvider.System);
         app.UseWebSockets();
         app.MapGet("/", () => Results.Text($"Cổng: {cfg.Port}, {cfg.Baud}\nCác cổng trên máy: {string.Join(", ", SerialPort.GetPortNames())}\nĐang đọc: {Show(reader.Current)}\nDòng cuối cân gửi: \"{reader.LastLine}\"\n\nTải lại trang để xem số mới.", "text/plain", Encoding.UTF8));
+        app.MapGet("/health", () => new AgentHealth(running, reader.Current.Error, reader.IdleSeconds));
         app.Map("/ws", async (HttpContext c) =>
         {
             if (!c.WebSockets.IsWebSocketRequest || !cfg.Origins.Contains(c.Request.Headers.Origin.ToString().TrimEnd('/'))) { c.Response.StatusCode = 403; return; }
@@ -41,6 +58,8 @@ static class App
             try { await closed; } catch (Exception e) when (e is WebSocketException or OperationCanceledException) { }
         });
         _ = Task.Run(() => Read(cfg, reader, app.Lifetime.ApplicationStopping));
+        // Chương trình giữ đóng đầu vào khi muốn tắt, hoặc khi chính nó bị tắt.
+        if (child) _ = Task.Run(async () => { await Console.In.ReadToEndAsync(); app.Lifetime.StopApplication(); });
         Console.WriteLine($"Đọc cân ở {cfg.Port}. Mở {cfg.Listen} để kiểm tra. Bấm Ctrl+C để tắt.");
         await app.RunAsync(); return 0;
     }

@@ -51,6 +51,49 @@ Mất kết nối, cân ngừng gửi số hoặc quá tải thì màn hình bá
 
 Chưa có cân vẫn thử được: tạo một cặp cổng COM ảo (ví dụ bằng com0com), chạy `dotnet run --project src/ChoThongMinh.ScaleAgent -- --fake COM5` để giả làm cân, còn `scale.json` đặt cổng kia.
 
+## Cập nhật nhiều cân
+
+Màn hình bán hàng chạy từ máy chủ, nên chỉ cần cập nhật máy chủ. Trong khoảng một phút, cân nào đang rảnh sẽ tự tải lại trang.
+
+Chương trình đọc cân nằm trên từng máy nên cập nhật theo cách sau.
+
+**Làm một lần trên máy lập trình:**
+
+```
+dotnet publish src/ChoThongMinh.ScaleAgent -c Release -r win-x64 --self-contained -o can
+can\ChoThongMinh.ScaleAgent.exe --new-key khoa.pem
+```
+
+Lệnh thứ hai in ra khóa công khai. Cất `khoa.pem` thật kỹ và sao lưu: mất nó thì các cân đã cài không nhận bản mới nữa, lộ nó thì người khác làm được bản giả.
+
+**Với mỗi cân:** chép thư mục `can` (không kèm `khoa.pem`) vào máy cân, ví dụ `C:\ChoThongMinh\Can`. Đừng đặt trong Program Files vì chương trình cần ghi vào đó. Vào **Quản trị**, thẻ **Cân**, thêm cân để lấy khóa, rồi ghi `Server`, `Key`, `PublicKey` vào `scale.json`. Đặt lối tắt của tệp exe vào thư mục mở bằng lệnh `shell:startup` để tự chạy khi bật máy.
+
+**Mỗi khi có bản mới:**
+
+```
+dotnet publish src/ChoThongMinh.ScaleAgent -c Release -r win-x64 --self-contained -o can-moi
+can\ChoThongMinh.ScaleAgent.exe --pack can-moi 1.1.0 win-x64 khoa.pem
+```
+
+Tải tệp zip vừa tạo lên thẻ **Cân**, phát cho cân thử, thấy ổn thì phát cho tất cả. Số bản phải lớn hơn bản đang chạy. Cân đổi bản khi số cân đứng yên 2 phút, rồi theo dõi bản mới 1 phút. Bản mới tự tắt, không trả lời hoặc không đọc được cân thì cân quay về bản cũ và ghi lý do ở thẻ **Cân**. Muốn sửa bản bị lỗi thì đóng gói với số bản mới.
+
+## App điện thoại Android
+
+App dùng lại toàn bộ giao diện `ChoThongMinh.Ui`, gọi cùng API. Dự án nằm riêng, không có trong `ChoThongMinh.slnx`, để máy không cài bộ công cụ Android vẫn dựng được phần còn lại.
+
+```
+dotnet workload install maui-android
+dotnet build src/ChoThongMinh.App -t:InstallAndroidDependencies -p:AcceptAndroidSDKLicenses=true
+dotnet build src/ChoThongMinh.App -t:Run
+```
+
+Lệnh cuối cần điện thoại cắm USB đã bật gỡ lỗi, hoặc máy ảo Android. Lần đầu mở, app hỏi địa chỉ máy chủ:
+
+- Trong nhà: gõ địa chỉ máy tính, ví dụ `192.168.1.10:5080`. Máy chủ phải nghe ở mạng nội bộ (`--urls http://0.0.0.0:5080`) và tường lửa Windows phải cho qua.
+- Ngoài mạng nội bộ: bắt buộc HTTPS, app tự từ chối `http`.
+
+Trong app không có màn hình cân và in phiếu, vì hai việc đó làm trên máy cân.
+
 ## AI giúp người bán
 
 - **Nói để chọn món:** bấm **Nói món, giá**, nói "cà chua hai lăm nghìn". Máy hiện món và giá nghe được, người bán bấm đúng thì mới dùng. Giá chỉ áp dụng cho lần bán đó. Cần có mạng tới máy chủ.

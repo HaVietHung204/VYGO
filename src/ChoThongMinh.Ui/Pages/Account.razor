@@ -17,6 +17,7 @@
             <button disabled="@Busy">Đổi mật khẩu</button>
         </EditForm>
         <hr />
+        @if (Api.IsApp) { <p>Máy chủ: <b>@Api.Server</b></p><button @onclick="Api.ChangeServer">Đổi máy chủ</button> }
         <button class="danger" @onclick="@(async () => { await Run(Api.SignOut); Nav.NavigateTo(""); })">Đăng xuất</button>
     </section>
 }

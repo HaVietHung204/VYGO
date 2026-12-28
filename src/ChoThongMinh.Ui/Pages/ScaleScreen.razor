@@ -96,7 +96,7 @@
                 @if (_products.Count == 0) { <p class="empty">Quầy chưa có món nào. <a href="@($"ban-hang/{Id}")">Thêm món</a></p> }
                 <div class="tiles">@foreach (var p in Shown)
                 {
-                    <button class="@(_p?.Id == p.Id ? "on" : "")" @onclick="() => Pick(p.Id)">@if (p.ImageUrl is not null) { <img src="@p.ImageUrl" alt="" /> }<b>@p.Name</b><span>@Texts.Number(p.Price)/@p.Unit.Name()</span></button>
+                    <button class="@(_p?.Id == p.Id ? "on" : "")" @onclick="() => Pick(p.Id)">@if (p.ImageUrl is not null) { <img src="@Api.Image(p.ImageUrl)" alt="" /> }<b>@p.Name</b><span>@Texts.Number(p.Price)/@p.Unit.Name()</span></button>
                 }</div>
             }
             else if (_tab == "nau")
@@ -295,6 +295,8 @@
             }
         });
         _ = WatchOrders();
+        // Lần trước đang bật camera thì bật lại, vì trang có thể vừa tự tải lại.
+        if (_stall is not null && await Store.Get<string>("ctm_camera") == "bat") { StateHasChanged(); await Task.Yield(); await OpenCamera(); }
     }
 
     static bool Down(ApiException e) => e.Status is 0 or >= 500;
@@ -346,7 +348,7 @@
     async Task OpenCamera()
     {
         _js ??= await Js.InvokeAsync<IJSObjectReference>("import", "./_content/ChoThongMinh.Ui/camera.js");
-        _camError = await _js.InvokeAsync<string?>("start", _video); _cam = _camError is null;
+        _camError = await _js.InvokeAsync<string?>("start", _video); _cam = _camError is null; if (_cam) await Store.Set("ctm_camera", "bat");
         if (_cam && !R.Empty && R.Error is null) await Look();
     }
     async Task Look()
@@ -420,12 +422,23 @@
                 if (await Outbox.Flush() is > 0 and var n) { Toast.Show($"Đã gửi {n} hóa đơn bán lúc mất mạng"); if (_tab == "da-ban") await LoadSales(); }
                 await LoadOrders();
                 if (_offline) { await LoadStall(); _offline = false; }
+                await FollowServer();
                 if (Soon && DateTime.UtcNow - _marksAt > TimeSpan.FromMinutes(5)) await LoadMarks();
             }
             catch (ApiException e) { if (Down(e)) _offline = true; }
             StateHasChanged();
             try { await Task.Delay(8000, _stop.Token); } catch (TaskCanceledException) { return; }
         }
+    }
+    string? _build; DateTime _buildAt;
+    /// <summary>Màn hình cân mở suốt nhiều ngày. Máy chủ có bản web mới thì tự tải lại, chỉ khi không ai đang bán dở.</summary>
+    async Task FollowServer()
+    {
+        if (Api.IsApp || DateTime.UtcNow - _buildAt < TimeSpan.FromMinutes(1)) return;
+        var now = (await Api.Get<AppVersionDto>("version", 5)).Build; _buildAt = DateTime.UtcNow; _build ??= now;
+        if (now == _build || Busy || _asking || _heard is not null || _bill.Count > 0 || _p is not null || _qr is not null || _pad is not null || _order is not null || R.Error is null && !R.Empty) return;
+        if (R.Tare > 0 || _ask != "" || _q != "") return; // số trừ bì và chữ đang gõ sẽ mất khi tải lại
+        Nav.NavigateTo(Nav.Uri, forceLoad: true);
     }
     async Task LoadOrders()
     {

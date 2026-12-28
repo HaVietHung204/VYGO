@@ -4,7 +4,7 @@
 @if (_s is not null)
 {
     <p><a href="ban-hang">← Quầy của tôi</a></p>
-    <div class="row between"><h1>@_s.Stall.Name</h1><a class="button" href="@($"can/{Id}")">Mở màn hình cân</a>
+    <div class="row between"><h1>@_s.Stall.Name</h1>@if (!Api.IsApp) { <a class="button" href="@($"can/{Id}")">Mở màn hình cân</a> }
         @if (_s.Stall.Status == StallStatus.Active) { <button class="@(_s.Stall.IsOpen ? "" : "main")" @onclick="ToggleOpen" disabled="@Busy">@(_s.Stall.IsOpen ? "Đang mở, bấm để nghỉ" : "Mở bán hôm nay")</button> }
     </div>
     @if (_s.Stall.Status != StallStatus.Active) { <p class="note"><b>@_s.Stall.Status.Name().</b> @(_s.StatusNote ?? "Bạn vẫn thêm món được trong lúc chờ. Khách chưa thấy quầy này.")</p> }
@@ -20,7 +20,7 @@
                 @foreach (var i in _items)
                 {
                     <li>
-                        <button class="name" @onclick="() => Edit(i.P)" aria-label="@($"Sửa {i.P.Product.Name}")">@if (i.P.Product.ImageUrl is not null) { <img src="@i.P.Product.ImageUrl" alt="" /> }<span><b>@i.P.Product.Name</b>@if (i.P.StockMode == StockMode.Quantity) { <small>Còn @Texts.Number(i.P.Quantity) @i.P.Product.Unit.Name()</small> }</span></button>
+                        <button class="name" @onclick="() => Edit(i.P)" aria-label="@($"Sửa {i.P.Product.Name}")">@if (i.P.Product.ImageUrl is not null) { <img src="@Api.Image(i.P.Product.ImageUrl)" alt="" /> }<span><b>@i.P.Product.Name</b>@if (i.P.StockMode == StockMode.Quantity) { <small>Còn @Texts.Number(i.P.Quantity) @i.P.Product.Unit.Name()</small> }</span></button>
                         <span class="pr"><MoneyInput @bind-Value="i.Price" Label="@($"Giá {i.P.Product.Name}")" /> đ/@i.P.Product.Unit.Name()</span>
                         <span class="seg">@foreach (var a in Enum.GetValues<Availability>()) { <button class="@($"a{(int)a}") @(i.Status == a ? "on" : "")" aria-pressed="@(i.Status == a ? "true" : "false")" @onclick="() => i.Status = a">@a.Name()</button> }</span>
                     </li>
@@ -54,7 +54,7 @@
             @if (_editing is not null)
             {
                 <h3>Ảnh món</h3>
-                @if (_editing.Product.ImageUrl is not null) { <img class="photo" src="@_editing.Product.ImageUrl" alt="@_editing.Product.Name" /> }
+                @if (_editing.Product.ImageUrl is not null) { <img class="photo" src="@Api.Image(_editing.Product.ImageUrl)" alt="@_editing.Product.Name" /> }
                 <label>Chọn hoặc chụp ảnh <InputFile OnChange="Photo" accept="image/*" /></label>
                 @if (_editing.StockMode == StockMode.Quantity)
                 {

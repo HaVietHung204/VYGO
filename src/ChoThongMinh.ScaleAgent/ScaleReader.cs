@@ -10,6 +10,9 @@ public class ScaleSettings
     public string Port { get; set; } = ""; public int Baud { get; set; } = 9600; public int DataBits { get; set; } = 8; public string Parity { get; set; } = "None"; public string StopBits { get; set; } = "One";
     public string Ask { get; set; } = ""; public int AskEveryMs { get; set; } = 200; public string Unit { get; set; } = "kg"; public decimal MaxKg { get; set; } = 30; public int StableMs { get; set; } = 600; public string Pattern { get; set; } = "";
     public string[] Origins { get; set; } = []; public string Listen { get; set; } = "http://localhost:5081";
+    // Tự cập nhật. Server trống thì chạy như thường, không hỏi máy chủ.
+    public string Server { get; set; } = ""; public string Key { get; set; } = ""; public string PublicKey { get; set; } = "";
+    public int PollSeconds { get; set; } = 60; public int IdleSeconds { get; set; } = 120; public int TrialSeconds { get; set; } = 60;
 }
 
 /// <summary>Biến chuỗi byte từ cân thành số kg. Không chắc thì báo lỗi, không đoán.</summary>
@@ -20,7 +23,9 @@ public class ScaleReader(ScaleSettings cfg, TimeProvider time)
     static readonly Regex Over = new(@"^\W*(?:OL|OVER|ERR|E\d)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     readonly Regex _re = cfg.Pattern == "" ? Common : new(cfg.Pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
     readonly StringBuilder _line = new(); readonly Lock _lock = new();
-    decimal _kg; bool _stable; string? _fault = "Chưa nhận được số từ cân."; long _good, _since; bool _any;
+    decimal _kg; bool _stable; string? _fault = "Chưa nhận được số từ cân."; long _good, _since, _moved = time.GetTimestamp(); decimal _at; bool _any;
+    /// <summary>Số cân không đổi quá 10 g trong bao lâu. Để rổ trên cân cả ngày vẫn tính là rảnh.</summary>
+    public double IdleSeconds { get { lock (_lock) return time.GetElapsedTime(_moved).TotalSeconds; } }
     public string LastLine { get; private set; } = "";
 
     /// <summary>Cân gửi rời từng mẩu, nên ghép tới khi hết dòng.</summary>
@@ -45,6 +50,7 @@ public class ScaleReader(ScaleSettings cfg, TimeProvider time)
             return;
         }
         if (!_any || p.Kg != _kg) _since = now;
+        if (Math.Abs(p.Kg - _at) > 0.01m) (_at, _moved) = (p.Kg, now);
         _kg = p.Kg; _any = true; _good = now; _fault = null;
         // Cân nói "đã đứng" thì tin cân. Cân không nói thì tự xem số có đứng yên đủ lâu không.
         _stable = p.Stable ?? time.GetElapsedTime(_since, now).TotalMilliseconds >= cfg.StableMs;

@@ -17,6 +17,8 @@ public class AppDb(DbContextOptions<AppDb> options) : DbContext(options)
     public DbSet<StockMovement> StockMovements => Set<StockMovement>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
 
+    public DbSet<ScaleDevice> ScaleDevices => Set<ScaleDevice>();
+    public DbSet<ScaleRelease> ScaleReleases => Set<ScaleRelease>();
     public DbSet<Sale> Sales => Set<Sale>();
     public DbSet<SaleItem> SaleItems => Set<SaleItem>();
     public DbSet<Order> Orders => Set<Order>();
@@ -77,6 +79,8 @@ public class AppDb(DbContextOptions<AppDb> options) : DbContext(options)
         });
         b.Entity<OrderPart>(e => { e.HasIndex(x => new { x.OrderId, x.StallId }).IsUnique(); e.HasIndex(x => new { x.StallId, x.Status }); });
         b.Entity<ProductSample>(e => { e.Property(x => x.Model).HasMaxLength(50); e.Property(x => x.Vector).HasMaxLength(4096); e.HasIndex(x => new { x.StallId, x.Model }); });
+        b.Entity<ScaleDevice>(e => { e.Property(x => x.KeyHash).HasMaxLength(64); e.HasIndex(x => x.KeyHash).IsUnique(); });
+        b.Entity<ScaleRelease>(e => { e.Property(x => x.Version).HasMaxLength(30); e.Property(x => x.Platform).HasMaxLength(30); e.HasIndex(x => new { x.Version, x.Platform }).IsUnique(); });
         b.Entity<AuditLog>(e => { e.Property(x => x.Detail).HasMaxLength(2000); e.HasIndex(x => x.CreatedAt); });
     }
 }
