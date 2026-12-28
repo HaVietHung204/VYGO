@@ -33,13 +33,15 @@ public class Api(HttpClient http, LocalStore store, IAppHost? app = null)
     async Task<RefreshRequest> Token() => new() { RefreshToken = app is null ? null : await app.GetToken() };
     public MeDto? User { get; private set; }
     public bool Ready { get; private set; }
+    /// <summary>Khác null khi máy chủ chạy ở chế độ trình diễn.</summary>
+    public DemoDto? Demo { get; private set; }
     public event Action? Changed;
 
     public bool IsAdmin => User?.Roles.Any(r => r.Role == Role.SystemAdmin) == true;
     public bool IsManager => IsAdmin || User?.Roles.Any(r => r.Role == Role.MarketManager) == true;
 
     /// <summary>Khôi phục phiên từ cookie khi mở trang. Mất mạng thì dùng tên và quyền đã nhớ, để màn hình cân vẫn mở được; máy chủ vẫn kiểm tra lại khi có mạng.</summary>
-    public async Task Start() { if (!Ready) { try { await Refresh(); } catch (ApiException) { User = await store.Get<MeDto>(Me); } Ready = true; Changed?.Invoke(); } }
+    public async Task Start() { if (!Ready) { try { Demo = (await Get<AppVersionDto>("version", 5)).Demo; } catch (ApiException) { } try { await Refresh(); } catch (ApiException) { User = await store.Get<MeDto>(Me); } Ready = true; Changed?.Invoke(); } }
 
     Task<bool> Refresh() => _refreshing ??= DoRefresh();
     async Task<bool> DoRefresh()

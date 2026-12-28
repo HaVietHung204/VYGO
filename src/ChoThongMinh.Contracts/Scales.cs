@@ -26,4 +26,7 @@ public record ScaleHeartbeatReply(ScaleOfferDto? Update);
 public record ReleaseInfo(string Version, string Platform, string Sha256, string Signature);
 
 /// <summary>Bản web đang chạy trên máy chủ. Khác lúc mở trang thì màn hình cân nên tải lại.</summary>
-public record AppVersionDto(string Build);
+public record AppVersionDto(string Build, DemoDto? Demo = null);
+/// <summary>Chỉ có ở chế độ trình diễn: các tài khoản mẫu để bấm là vào.</summary>
+public record DemoDto(List<DemoAccountDto> Accounts);
+public record DemoAccountDto(string Name, string Phone, string Password, string Page);

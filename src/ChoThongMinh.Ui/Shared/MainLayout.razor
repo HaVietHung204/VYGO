@@ -5,6 +5,7 @@
 @inject NavigationManager Nav
 @inject Cart Cart
 @inject Outbox Outbox
+@if (Api.Demo is not null) { <p class="demo">Bản trình diễn. Mọi số liệu là số mẫu.</p> }
 @if (!Kiosk)
 {
 <header class="top">

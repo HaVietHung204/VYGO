@@ -8,17 +8,31 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
 using Scalar.AspNetCore;
 
-var builder = WebApplication.CreateBuilder(args);
+Console.OutputEncoding = System.Text.Encoding.UTF8;
+// Bản đã đóng gói: mọi tệp nằm cạnh chương trình, mở từ đâu cũng phải tìm thấy.
+var packed = File.Exists(Path.Combine(AppContext.BaseDirectory, "wwwroot", "index.html"));
+var builder = WebApplication.CreateBuilder(packed ? new WebApplicationOptions { Args = args, ContentRootPath = AppContext.BaseDirectory } : new WebApplicationOptions { Args = args });
+builder.Host.UseWindowsService(o => o.ServiceName = "ChoThongMinh");
+// Cài đặt riêng của máy nằm cạnh chương trình, hoặc trong thư mục dữ liệu khi cài bằng bộ cài.
 builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true).AddEnvironmentVariables().AddCommandLine(args);
+if (builder.Configuration["DataDir"] is { Length: > 0 } own) builder.Configuration.AddJsonFile(Path.GetFullPath(Path.Combine(own, "appsettings.Local.json"), builder.Environment.ContentRootPath), optional: true).AddEnvironmentVariables().AddCommandLine(args);
 var cfg = builder.Configuration;
 
-var dataDir = Path.GetFullPath(cfg["DataDir"] ?? "App_Data", builder.Environment.ContentRootPath);
+// Đo AI trên thư mục ảnh rồi thoát, không cần cơ sở dữ liệu: dotnet run --project src/ChoThongMinh.Api -- --measure đường-dẫn-thư-mục-ảnh
+if (cfg["measure"] is { Length: > 0 } photos) return await Measure.Run(photos, Path.Combine(Path.GetFullPath(cfg["DataDir"] ?? "App_Data", builder.Environment.ContentRootPath), "models"), cfg);
+
+// Trình diễn: --demo true, hoặc --demo new để xóa chợ trình diễn cũ và tạo lại.
+var demo = cfg["Demo"] is "true" or "True" or "new"; if (cfg["Listen"] is { Length: > 0 } listen) builder.WebHost.UseUrls(listen); else if (demo) builder.WebHost.UseUrls("http://localhost:5090");
+
+var dataDir = Path.GetFullPath(cfg["DataDir"] ?? "App_Data", builder.Environment.ContentRootPath); var modelsDir = Path.Combine(dataDir, "models");
+if (demo && !dataDir.EndsWith("demo")) dataDir = Path.Combine(dataDir, "demo");
 var filesDir = Path.Combine(dataDir, "files");
 Directory.CreateDirectory(filesDir);
 
 var conn = cfg.GetConnectionString("Main");
 if (string.IsNullOrEmpty(conn)) throw new InvalidOperationException("Thiếu ConnectionStrings:Main. Xem README.md.");
-var backup = new BackupOptions(conn, Path.GetFullPath(cfg["Backup:Folder"] is { Length: > 0 } bf ? bf : "backups", dataDir), filesDir, cfg.GetValue("Backup:Enabled", true), cfg.GetValue("Backup:Keep", 14), cfg["Backup:ToolsDir"]);
+if (demo) { conn = DemoData.Connection(conn); await DemoData.Prepare(conn, cfg["Demo"] == "new"); }
+var backup = new BackupOptions(conn, Path.GetFullPath(cfg["Backup:Folder"] is { Length: > 0 } bf ? bf : "backups", dataDir), filesDir, !demo && cfg.GetValue("Backup:Enabled", true), cfg.GetValue("Backup:Keep", 14), cfg["Backup:ToolsDir"]);
 // Khôi phục rồi thoát: dotnet run --project src/ChoThongMinh.Api -- --restore đường-dẫn.zip
 if (cfg["restore"] is { Length: > 0 } zip)
 {
@@ -30,18 +44,18 @@ builder.Services.AddDbContext<AppDb>(o => o.UseMySQL(conn));
 
 var jwt = new JwtIssuer(cfg, dataDir);
 builder.Services.AddSingleton<IAccessTokenIssuer>(jwt);
-builder.Services.AddSingleton(new ReleaseFolder(Path.Combine(dataDir, "scale-releases"))).AddSingleton(new AppVersionDto(WebBuild.Read()));
+builder.Services.AddSingleton(new ReleaseFolder(Path.Combine(dataDir, "scale-releases"))).AddSingleton(new AppVersionDto(WebBuild.Read(), demo ? DemoData.Info : null));
 builder.Services.AddSingleton<IFileStore>(new DiskFileStore(filesDir));
-builder.Services.AddScoped<CurrentUser>().AddScoped<Access>().AddScoped<SampleData>().AddScoped<AuthService>().AddScoped<MarketService>()
+builder.Services.AddScoped<CurrentUser>().AddScoped<Access>().AddScoped<SampleData>().AddScoped<DemoData>().AddScoped<AuthService>().AddScoped<MarketService>()
     .AddScoped<StallService>().AddScoped<CatalogService>().AddScoped<ProductService>().AddScoped<StockService>()
     .AddScoped<SaleService>().AddScoped<RecognitionService>().AddScoped<DishService>().AddScoped<AssistantService>()
     .AddScoped<OrderService>().AddScoped<SpeechService>().AddScoped<ReportService>().AddScoped<MarkdownService>().AddScoped<ScaleFleetService>().AddSingleton<SharedLearning>();
 var aiModel = cfg["Ai:Model"] ?? "gemma4:12b";
 builder.Services.AddHttpClient("ollama", c => { c.BaseAddress = new Uri((cfg["Ai:OllamaUrl"] ?? "http://localhost:11434").TrimEnd('/') + "/"); c.Timeout = TimeSpan.FromSeconds(cfg.GetValue("Ai:TimeoutSeconds", 90)); });
 builder.Services.AddScoped<IAssistantModel>(s => new OllamaModel(s.GetRequiredService<IHttpClientFactory>().CreateClient("ollama"), aiModel, s.GetRequiredService<ILogger<OllamaModel>>()));
-builder.Services.AddSingleton<IImageEmbedder>(new DinoEmbedder(Path.Combine(dataDir, "models")));
+builder.Services.AddSingleton<IImageEmbedder>(new DinoEmbedder(modelsDir));
 
-builder.Services.AddSingleton<ISpeechModel>(new WhisperSpeech(Path.Combine(dataDir, "models")));
+builder.Services.AddSingleton<ISpeechModel>(new WhisperSpeech(modelsDir));
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o =>
 {
@@ -66,6 +80,7 @@ using (var scope = app.Services.CreateScope())
 {
     if (cfg.GetValue("Database:AutoMigrate", true)) await scope.ServiceProvider.GetRequiredService<AppDb>().Database.MigrateAsync();
     await scope.ServiceProvider.GetRequiredService<SampleData>().SeedCatalog();
+    if (demo) { Console.WriteLine("Đang chuẩn bị chợ trình diễn…"); await scope.ServiceProvider.GetRequiredService<DemoData>().Fill(DateTime.UtcNow); }
 }
 
 app.UseExceptionHandler(new ExceptionHandlerOptions { SuppressDiagnosticsCallback = c => c.Exception is AppException });
@@ -94,6 +109,11 @@ app.MapGet("/health", async (AppDb db) => await db.Database.CanConnectAsync() ? 
 app.MapApi();
 app.MapStaticAssets();
 app.MapFallbackToFile("index.html");
+if (demo) app.Lifetime.ApplicationStarted.Register(() =>
+{
+    var url = app.Urls.First().Replace("0.0.0.0", "localhost"); Console.WriteLine($"Chợ trình diễn đã sẵn sàng ở {url}. Đóng cửa sổ này để tắt.");
+    if (OperatingSystem.IsWindows() && Environment.UserInteractive) try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); } catch (System.ComponentModel.Win32Exception) { /* Máy không có trình duyệt mặc định. */ }
+});
 app.Run();
 return 0;
 

@@ -103,8 +103,16 @@ public class SharedLearning
 /// <summary>Mỗi quầy tự dạy AI bằng chính hàng của mình: người bán chọn món là một lần dạy.</summary>
 public class RecognitionService(AppDb db, Access access, IImageEmbedder ai, SharedLearning shared)
 {
-    // Đo trên 225 ảnh của 15 loại rau củ: dạy 3 ảnh mỗi món thì tự chọn được 72%, sai 1/163. Cần đo lại bằng ảnh ở chợ thật.
-    const int MaxSamples = 40, EnoughOwn = 3; const double SureAt = 0.5, SureGap = 0.12;
+    // Đo bằng lệnh --measure trên 150 ảnh của 15 loại rau củ. Gặp món chưa dạy, mức 0.5 chọn bừa khoảng 25%, mức 0.65 còn 3% đến 9% tùy số ảnh đã dạy. Cần đo lại bằng ảnh ở chợ thật.
+    const int MaxSamples = 40, EnoughOwn = 3; const double SureAt = 0.5, SureAtUnknown = 0.65, SureGap = 0.12;
+
+    /// <summary>Xếp hạng các món theo độ giống. Sure: đủ chắc để cân tự chọn. all: quầy đã dạy hết các món; chưa thì phải giống hơn hẳn mới tự chọn, vì hàng trên cân có thể là món AI chưa biết. Bộ đo AI dùng đúng hàm này nên số đo ra là số của màn hình cân.</summary>
+    public static (List<(T Key, double Score)> Ranked, bool Sure) Rank<T>(float[] photo, IEnumerable<KeyValuePair<T, List<float[]>>> learned, bool all)
+    {
+        // Trung bình 3 ảnh giống nhất để một ảnh dạy nhầm không kéo sai kết quả.
+        var r = learned.Select(g => (g.Key, Score: g.Value.Select(x => Dot(photo, x)).OrderDescending().Take(3).Average())).OrderByDescending(x => x.Score).ToList();
+        return (r, r.Count > 0 && r[0].Score >= (all ? SureAt : SureAtUnknown) && (r.Count == 1 || r[0].Score - r[1].Score >= SureGap));
+    }
 
     public async Task<RecognitionDto> Recognize(Guid stallId, byte[] image, CancellationToken ct)
     {
@@ -114,20 +122,19 @@ public class RecognitionService(AppDb db, Access access, IImageEmbedder ai, Shar
         var own = samples.GroupBy(s => s.StallProductId).ToDictionary(g => g.Key, g => g.Select(s => MemoryMarshal.Cast<byte, float>(s.Vector).ToArray()).ToList());
         var names = samples.DistinctBy(s => s.StallProductId).ToDictionary(s => s.StallProductId, s => s.Name);
         var pool = own.ToDictionary(x => x.Key, x => x.Value.ToList());
+        var goods = 0;
         // Món quầy chưa dạy đủ thì mượn thêm từ các quầy đồng ý chia sẻ, khớp theo danh mục chuẩn.
-        foreach (var p in await db.StallProducts.AsNoTracking().Where(p => p.StallId == stallId && p.IsActive && p.CatalogProductId != null).Select(p => new { p.Id, p.Name, Catalog = p.CatalogProductId!.Value }).ToListAsync(ct))
+        foreach (var p in await db.StallProducts.AsNoTracking().Where(p => p.StallId == stallId && p.IsActive).Select(p => new { p.Id, p.Name, p.CatalogProductId }).ToListAsync(ct))
         {
-            if (own.TryGetValue(p.Id, out var mine) && mine.Count >= EnoughOwn) continue;
-            var more = (await shared.Get(db, ai.Model, p.Catalog, ct)).Where(x => x.Stall != stallId).Select(x => x.V).ToList();
+            goods++; if (p.CatalogProductId is not { } catalog || own.TryGetValue(p.Id, out var mine) && mine.Count >= EnoughOwn) continue;
+            var more = (await shared.Get(db, ai.Model, catalog, ct)).Where(x => x.Stall != stallId).Select(x => x.V).ToList();
             if (more.Count == 0) continue;
             names[p.Id] = p.Name; pool[p.Id] = [.. mine ?? [], .. more];
         }
         if (pool.Count == 0) return new([], 0, []);
         var v = await ai.Embed(image, ct);
-        // Trung bình 3 ảnh giống nhất để một ảnh dạy nhầm không kéo sai kết quả.
-        var ranked = pool.Select(g => (Key: (StallProductId: g.Key, Name: names[g.Key]), Score: g.Value.Select(x => Dot(v, x)).OrderDescending().Take(3).Average())).OrderByDescending(x => x.Score).ToList();
-        var top = ranked.Take(3).Select((x, i) => new RecognizedDto(x.Key.StallProductId, x.Key.Name, Math.Round(Math.Clamp(x.Score, 0, 1), 3),
-            i == 0 && x.Score >= SureAt && (ranked.Count == 1 || x.Score - ranked[1].Score >= SureGap))).ToList();
+        var (ranked, sure) = Rank(v, pool, pool.Count >= goods);
+        var top = ranked.Take(3).Select((x, i) => new RecognizedDto(x.Key, names[x.Key], Math.Round(Math.Clamp(x.Score, 0, 1), 3), i == 0 && sure)).ToList();
         return new(top, ranked.Count, own.Keys.ToList());
     }
 

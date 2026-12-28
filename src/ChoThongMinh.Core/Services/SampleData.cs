@@ -18,6 +18,8 @@ public class SampleData(AppDb db)
         ("Đồ khô, gia vị", "Gạo||1|20000;Nước mắm||7|45000;Đường||1|25000;Muối||4|6000;Dầu ăn||7|50000;Bún khô||4|25000"),
     ];
 
+    public static Dictionary<string, decimal> Prices() => Data.SelectMany(d => d.Items.Split(';')).Select(x => x.Split('|')).ToDictionary(x => x[0], x => decimal.Parse(x[3]));
+
     public async Task SeedCatalog()
     {
         if (await db.Categories.AnyAsync()) return;
@@ -38,7 +40,7 @@ public class SampleData(AppDb db)
         var market = new Market { Code = "CHO-MAU", Name = "Chợ mẫu", Address = "Dữ liệu thử" };
         db.Markets.Add(market);
         var catalog = await db.CatalogProducts.Include(p => p.Category).ToListAsync();
-        var price = Data.SelectMany(d => d.Items.Split(';')).Select(x => x.Split('|')).ToDictionary(x => x[0], x => decimal.Parse(x[3]));
+        var price = Prices();
         foreach (var (code, name, zone, cats) in new[] { ("A01", "Rau củ Cô Ba", "Khu A", "Rau, củ, quả;Trái cây"), ("B05", "Thịt cá Chú Tư", "Khu B", "Thịt;Cá, hải sản;Trứng, đậu") })
         {
             var s = new Stall { MarketId = market.Id, Market = market, Code = code, Name = name, Zone = zone, Description = "Quầy mẫu", Status = StallStatus.Active, IsOpen = true };

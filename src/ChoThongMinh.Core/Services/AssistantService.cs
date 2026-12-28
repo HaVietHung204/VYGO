@@ -40,7 +40,7 @@ public class AssistantService(AppDb db, Access access, DishService dishes, IAssi
     record Reply(string? Message, int? People, decimal? Budget, List<string>? Avoid, List<string>? Seen, List<ReplyDish>? Dishes);
     record ReplyDish(string? Name, string? HowTo, List<ReplyItem>? Items);
     record ReplyItem(string? Name, decimal Quantity);
-    record Look(string? What, string? Item, int? Count, string? Condition, bool Damaged);
+    public record Look(string? What, string? Item, int? Count, string? Condition, bool Damaged);
 
     static T Parse<T>(string s)
     {
@@ -132,9 +132,17 @@ public class AssistantService(AppDb db, Access access, DishService dishes, IAssi
     public async Task<PhotoAnalysisDto> Analyze(Guid stallId, byte[] image, CancellationToken ct)
     {
         await access.RequireMember(stallId);
-        var jpeg = Shrink(image);
         var products = await db.StallProducts.AsNoTracking().Where(p => p.StallId == stallId && p.IsActive).OrderBy(p => p.Name).Select(p => new { p.Id, p.Name, Aliases = p.CatalogProduct == null ? "" : p.CatalogProduct.Aliases }).ToListAsync(ct);
         if (products.Count == 0) throw AppException.Conflict("no_products", "Quầy chưa có món nào.");
+        var r = await See(ai, products.Select(p => (p.Name, p.Aliases)).ToList(), image, ct);
+        var p = products.FirstOrDefault(x => x.Name == r.Item);
+        return new(p?.Id, p?.Name ?? Cut(r.What, 60), r.Count is > 0 and < 1000 ? r.Count : null, Cut(r.Condition, 300), r.Damaged);
+    }
+
+    /// <summary>Phần hỏi AI, tách riêng để bộ đo AI dùng đúng câu hỏi này.</summary>
+    public static async Task<Look> See(IAssistantModel ai, List<(string Name, string Aliases)> products, byte[] image, CancellationToken ct)
+    {
+        var jpeg = Shrink(image);
         var names = products.Select(p => p.Name).Distinct().ToArray();
         var system = $"""
             Bạn nhìn ảnh chụp hàng đặt trên cân ở chợ Việt Nam.
@@ -151,8 +159,6 @@ public class AssistantService(AppDb db, Access access, DishService dishes, IAssi
             properties = new { condition = new { type = "string" }, what = new { type = "string" }, item = new { type = "string", @enum = names.Append(Unknown).ToArray() }, count = new { type = new[] { "integer", "null" } }, damaged = new { type = "boolean" } },
             required = new[] { "condition", "what", "item", "count", "damaged" }
         };
-        var r = Parse<Look>(await ai.Ask(system, "Hãy xem ảnh này.", jpeg, schema, ct));
-        var p = products.FirstOrDefault(x => x.Name == r.Item);
-        return new(p?.Id, p?.Name ?? Cut(r.What, 60), r.Count is > 0 and < 1000 ? r.Count : null, Cut(r.Condition, 300), r.Damaged);
+        return Parse<Look>(await ai.Ask(system, "Hãy xem ảnh này.", jpeg, schema, ct));
     }
 }
