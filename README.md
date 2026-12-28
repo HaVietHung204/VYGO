@@ -87,6 +87,8 @@ dotnet build src/ChoThongMinh.App -t:InstallAndroidDependencies -p:AcceptAndroid
 dotnet build src/ChoThongMinh.App -t:Run
 ```
 
+Muốn có tệp APK để chép vào điện thoại: `dotnet build src/ChoThongMinh.App -c Release -p:RuntimeIdentifier=android-arm64`, tệp nằm ở `src/ChoThongMinh.App/bin/Release/net10.0-android/android-arm64/vn.chothongminh.app-Signed.apk`. Bản này ký bằng khóa thử, chưa đưa lên cửa hàng ứng dụng được.
+
 Lệnh cuối cần điện thoại cắm USB đã bật gỡ lỗi, hoặc máy ảo Android. Lần đầu mở, app hỏi địa chỉ máy chủ:
 
 - Trong nhà: gõ địa chỉ máy tính, ví dụ `192.168.1.10:5080`. Máy chủ phải nghe ở mạng nội bộ (`--urls http://0.0.0.0:5080`) và tường lửa Windows phải cho qua.

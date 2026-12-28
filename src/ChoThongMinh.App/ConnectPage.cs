@@ -17,9 +17,9 @@ public class ConnectPage : ContentPage
     public ConnectPage()
     {
         _go.Clicked += async (_, _) => await Connect();
-        var stack = new VerticalStackLayout { Padding = 24, Spacing = 16, VerticalOptions = LayoutOptions.Center, Children = { new Label { Text = "Chợ thông minh", FontSize = 28, FontAttributes = FontAttributes.Bold }, new Label { Text = "Địa chỉ máy chủ của chợ. Hỏi ban quản lý nếu bạn chưa có.", FontSize = 16 }, _url, _error, _go } };
+        var stack = new VerticalStackLayout { Padding = 24, Spacing = 16, VerticalOptions = LayoutOptions.Start, Children = { new Label { Text = "Chợ thông minh", FontSize = 28, FontAttributes = FontAttributes.Bold }, new Label { Text = "Địa chỉ máy chủ của chợ. Hỏi ban quản lý nếu bạn chưa có.", FontSize = 16 }, _url, _error, _go } };
         if (ServerAddress.Saved is not null) { var back = new Button { Text = "Quay lại", FontSize = 18 }; back.Clicked += (_, _) => MobileApp.Show(new WebPage()); stack.Children.Add(back); }
-        Content = new ScrollView { Content = stack }; SafeAreaEdges = SafeAreaEdges.All;
+        Content = stack; SafeAreaEdges = SafeAreaEdges.All; MobileApp.NoMinimum([this, stack, .. stack.Children.Cast<VisualElement>()]);
     }
 
     async Task Connect()

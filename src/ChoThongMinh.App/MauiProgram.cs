@@ -26,6 +26,12 @@ public class MobileApp : Application
 {
     protected override Window CreateWindow(IActivationState? state) => new(ServerAddress.Saved is null ? new ConnectPage() : new WebPage());
     public static void Show(Page p) => Current!.Windows[0].Page = p;
+
+    /// <summary>
+    /// MAUI để kích thước tối thiểu là NaN khi không đặt. Trên máy ảo Android x64, NaN đổi sang số nguyên thành số rất lớn và mọi thứ tràn khỏi màn hình.
+    /// Đặt hẳn 0 thì chạy đúng ở mọi máy.
+    /// </summary>
+    public static void NoMinimum(params IEnumerable<VisualElement> all) { foreach (var v in all) v.MinimumWidthRequest = v.MinimumHeightRequest = 0; }
 }
 
 /// <summary>Cất mã phiên trong kho bảo mật của điện thoại (Android Keystore).</summary>
@@ -41,7 +47,7 @@ public class PhoneHost : IAppHost
 public class WebPage : ContentPage
 {
     readonly BlazorWebView _web = new() { HostPage = "wwwroot/index.html" };
-    public WebPage() { _web.RootComponents.Add(new() { Selector = "#app", ComponentType = typeof(Ui.App) }); Content = _web; SafeAreaEdges = SafeAreaEdges.All; }
+    public WebPage() { _web.RootComponents.Add(new() { Selector = "#app", ComponentType = typeof(Ui.App) }); Content = _web; SafeAreaEdges = SafeAreaEdges.All; MobileApp.NoMinimum(this, _web); }
     /// <summary>Nút quay lại của điện thoại: về trang trước, hết trang thì mới thoát.</summary>
     protected override bool OnBackButtonPressed()
     {

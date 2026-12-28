@@ -16,8 +16,8 @@
     <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#1f4fa3" BaseSize="128,128" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.Maui.Controls" Version="10.0.130" />
-    <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Maui" Version="10.0.130" />
+    <PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Maui" Version="$(MauiVersion)" />
     <ProjectReference Include="..\ChoThongMinh.Ui\ChoThongMinh.Ui.csproj" />
   </ItemGroup>
 </Project>
