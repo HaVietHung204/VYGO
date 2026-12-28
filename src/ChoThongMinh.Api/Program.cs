@@ -33,7 +33,7 @@ builder.Services.AddSingleton<IFileStore>(new DiskFileStore(filesDir));
 builder.Services.AddScoped<CurrentUser>().AddScoped<Access>().AddScoped<SampleData>().AddScoped<AuthService>().AddScoped<MarketService>()
     .AddScoped<StallService>().AddScoped<CatalogService>().AddScoped<ProductService>().AddScoped<StockService>()
     .AddScoped<SaleService>().AddScoped<RecognitionService>().AddScoped<DishService>().AddScoped<AssistantService>()
-    .AddScoped<OrderService>().AddScoped<SpeechService>().AddScoped<ReportService>();
+    .AddScoped<OrderService>().AddScoped<SpeechService>().AddScoped<ReportService>().AddScoped<MarkdownService>().AddSingleton<SharedLearning>();
 var aiModel = cfg["Ai:Model"] ?? "gemma4:12b";
 builder.Services.AddHttpClient("ollama", c => { c.BaseAddress = new Uri((cfg["Ai:OllamaUrl"] ?? "http://localhost:11434").TrimEnd('/') + "/"); c.Timeout = TimeSpan.FromSeconds(cfg.GetValue("Ai:TimeoutSeconds", 90)); });
 builder.Services.AddScoped<IAssistantModel>(s => new OllamaModel(s.GetRequiredService<IHttpClientFactory>().CreateClient("ollama"), aiModel, s.GetRequiredService<ILogger<OllamaModel>>()));

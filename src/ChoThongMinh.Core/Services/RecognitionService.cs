@@ -82,25 +82,53 @@ public sealed class DinoEmbedder(string dir) : IImageEmbedder, IDisposable
     public void Dispose() { _session?.Dispose(); _gate.Dispose(); }
 }
 
+/// <summary>Đặc trưng ảnh của các quầy đã đồng ý chia sẻ, giữ trong bộ nhớ 10 phút để không đọc lại ở mỗi lần cân.</summary>
+public class SharedLearning
+{
+    const int PerProduct = 40; readonly System.Collections.Concurrent.ConcurrentDictionary<(string Model, Guid Catalog), (DateTime At, List<(Guid Stall, float[] V)> Items)> _cache = new();
+    int _age;
+    public void Clear() { Interlocked.Increment(ref _age); _cache.Clear(); }
+    public async Task<List<(Guid Stall, float[] V)>> Get(AppDb db, string model, Guid catalog, CancellationToken ct)
+    {
+        if (_cache.TryGetValue((model, catalog), out var c) && DateTime.UtcNow - c.At < TimeSpan.FromMinutes(10)) return c.Items;
+        var age = _age;
+        var rows = await db.ProductSamples.AsNoTracking().Where(s => s.Model == model && s.StallProduct.CatalogProductId == catalog && s.StallProduct.Stall.ShareLearning && s.StallProduct.Stall.Status == StallStatus.Active)
+            .OrderByDescending(s => s.CreatedAt).Take(PerProduct).Select(s => new { s.StallId, s.Vector }).ToListAsync(ct);
+        var items = rows.Select(r => (r.StallId, MemoryMarshal.Cast<byte, float>(r.Vector).ToArray())).ToList();
+        if (age == _age) _cache[(model, catalog)] = (DateTime.UtcNow, items);
+        return items;
+    }
+}
+
 /// <summary>Mỗi quầy tự dạy AI bằng chính hàng của mình: người bán chọn món là một lần dạy.</summary>
-public class RecognitionService(AppDb db, Access access, IImageEmbedder ai)
+public class RecognitionService(AppDb db, Access access, IImageEmbedder ai, SharedLearning shared)
 {
     // Đo trên 225 ảnh của 15 loại rau củ: dạy 3 ảnh mỗi món thì tự chọn được 72%, sai 1/163. Cần đo lại bằng ảnh ở chợ thật.
-    const int MaxSamples = 40; const double SureAt = 0.5, SureGap = 0.12;
+    const int MaxSamples = 40, EnoughOwn = 3; const double SureAt = 0.5, SureGap = 0.12;
 
     public async Task<RecognitionDto> Recognize(Guid stallId, byte[] image, CancellationToken ct)
     {
         await access.RequireMember(stallId);
         var samples = await db.ProductSamples.AsNoTracking().Where(s => s.StallId == stallId && s.Model == ai.Model && s.StallProduct.IsActive)
             .Select(s => new { s.StallProductId, s.StallProduct.Name, s.Vector }).ToListAsync(ct);
-        if (samples.Count == 0) return new([], 0, []);
+        var own = samples.GroupBy(s => s.StallProductId).ToDictionary(g => g.Key, g => g.Select(s => MemoryMarshal.Cast<byte, float>(s.Vector).ToArray()).ToList());
+        var names = samples.DistinctBy(s => s.StallProductId).ToDictionary(s => s.StallProductId, s => s.Name);
+        var pool = own.ToDictionary(x => x.Key, x => x.Value.ToList());
+        // Món quầy chưa dạy đủ thì mượn thêm từ các quầy đồng ý chia sẻ, khớp theo danh mục chuẩn.
+        foreach (var p in await db.StallProducts.AsNoTracking().Where(p => p.StallId == stallId && p.IsActive && p.CatalogProductId != null).Select(p => new { p.Id, p.Name, Catalog = p.CatalogProductId!.Value }).ToListAsync(ct))
+        {
+            if (own.TryGetValue(p.Id, out var mine) && mine.Count >= EnoughOwn) continue;
+            var more = (await shared.Get(db, ai.Model, p.Catalog, ct)).Where(x => x.Stall != stallId).Select(x => x.V).ToList();
+            if (more.Count == 0) continue;
+            names[p.Id] = p.Name; pool[p.Id] = [.. mine ?? [], .. more];
+        }
+        if (pool.Count == 0) return new([], 0, []);
         var v = await ai.Embed(image, ct);
         // Trung bình 3 ảnh giống nhất để một ảnh dạy nhầm không kéo sai kết quả.
-        var ranked = samples.GroupBy(s => (s.StallProductId, s.Name))
-            .Select(g => (g.Key, Score: g.Select(s => Dot(v, MemoryMarshal.Cast<byte, float>(s.Vector))).OrderDescending().Take(3).Average())).OrderByDescending(x => x.Score).ToList();
+        var ranked = pool.Select(g => (Key: (StallProductId: g.Key, Name: names[g.Key]), Score: g.Value.Select(x => Dot(v, x)).OrderDescending().Take(3).Average())).OrderByDescending(x => x.Score).ToList();
         var top = ranked.Take(3).Select((x, i) => new RecognizedDto(x.Key.StallProductId, x.Key.Name, Math.Round(Math.Clamp(x.Score, 0, 1), 3),
             i == 0 && x.Score >= SureAt && (ranked.Count == 1 || x.Score - ranked[1].Score >= SureGap))).ToList();
-        return new(top, ranked.Count, ranked.Select(x => x.Key.StallProductId).ToList());
+        return new(top, ranked.Count, own.Keys.ToList());
     }
 
     static double Dot(ReadOnlySpan<float> a, ReadOnlySpan<float> b) { if (a.Length != b.Length) return 0; double s = 0; for (var i = 0; i < a.Length; i++) s += a[i] * b[i]; return s; }

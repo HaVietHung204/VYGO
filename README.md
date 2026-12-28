@@ -51,6 +51,12 @@ Mất kết nối, cân ngừng gửi số hoặc quá tải thì màn hình bá
 
 Chưa có cân vẫn thử được: tạo một cặp cổng COM ảo (ví dụ bằng com0com), chạy `dotnet run --project src/ChoThongMinh.ScaleAgent -- --fake COM5` để giả làm cân, còn `scale.json` đặt cổng kia.
 
+## AI giúp người bán
+
+- **Nói để chọn món:** bấm **Nói món, giá**, nói "cà chua hai lăm nghìn". Máy hiện món và giá nghe được, người bán bấm đúng thì mới dùng. Giá chỉ áp dụng cho lần bán đó. Cần có mạng tới máy chủ.
+- **Quầy mới nhận ra món ngay:** quầy đã dạy AI vào **Thông tin quầy**, đánh dấu cho quầy khác dùng chung. Chỉ chia sẻ dãy số đặc trưng, không có ảnh, giá hay doanh thu. Chỉ món lấy từ danh mục chuẩn mới dùng chung được. Quầy tự dạy đủ 3 ảnh thì chỉ dùng ảnh của mình.
+- **Giảm giá cuối ngày:** nhập **Giờ dọn hàng** ở **Thông tin quầy**, bật theo dõi tồn và đánh dấu hàng tươi ở từng món. Trước giờ dọn 2 tiếng, cân gợi ý món nên giảm. Dự kiến dư từ 25% thì gợi ý giảm 10%, từ 60% thì 20%, bị dập thì thêm 10%. Hôm sau cân nhắc trả lại giá cũ.
+
 ## Bán khi mất mạng
 
 Mở màn hình cân một lần khi có mạng, sau đó mất mạng vẫn bán, vẫn tạo mã QR và tải lại trang được. Hóa đơn nằm trên máy, có mạng thì tự gửi, không bị trùng. Khi mất mạng, AI, đơn đặt và danh sách đã bán tạm nghỉ.

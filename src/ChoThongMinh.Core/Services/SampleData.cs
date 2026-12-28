@@ -24,7 +24,7 @@ public class SampleData(AppDb db)
         var order = 0;
         foreach (var (cat, items) in Data)
         {
-            var c = new Category { Name = cat, SortOrder = ++order };
+            var c = new Category { Name = cat, SortOrder = ++order, Fresh = order <= 4 };
             db.Categories.Add(c);
             foreach (var i in items.Split(';').Select(x => x.Split('|')))
                 db.CatalogProducts.Add(new() { Category = c, CategoryId = c.Id, Name = i[0], Aliases = i[1], SearchText = Texts.Searchable($"{i[0]} {i[1]}"), DefaultUnit = (Unit)int.Parse(i[2]) });
@@ -45,7 +45,7 @@ public class SampleData(AppDb db)
             db.Stalls.Add(s);
             db.UserRoles.Add(new() { UserId = owner.Id, User = owner, Role = Role.StallOwner, StallId = s.Id, MarketId = market.Id });
             foreach (var p in catalog.Where(p => cats.Split(';').Contains(p.Category.Name)))
-                db.StallProducts.Add(new() { MarketId = market.Id, StallId = s.Id, CategoryId = p.CategoryId, CatalogProductId = p.Id, Name = p.Name, SearchText = p.SearchText, Unit = p.DefaultUnit, Price = price[p.Name] });
+                db.StallProducts.Add(new() { MarketId = market.Id, StallId = s.Id, CategoryId = p.CategoryId, CatalogProductId = p.Id, Name = p.Name, Fresh = p.Category.Fresh, SearchText = p.SearchText, Unit = p.DefaultUnit, Price = price[p.Name] });
         }
     }
 }

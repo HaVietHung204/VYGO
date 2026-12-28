@@ -54,7 +54,7 @@ public class SaveMarketRequest
 // ---- Quầy ----
 public record StallDto(Guid Id, Guid MarketId, string MarketName, string Code, string Name, string Zone, string Description, StallStatus Status, bool IsOpen);
 /// <summary>Thông tin chỉ người của quầy hoặc ban quản lý thấy.</summary>
-public record StallDetailDto(StallDto Stall, string Phone, string BankCode, string BankAccount, string BankAccountName, string? StatusNote);
+public record StallDetailDto(StallDto Stall, string Phone, string BankCode, string BankAccount, string BankAccountName, string? StatusNote, bool ShareLearning = false, int? ClosesAt = null);
 public class SaveStallRequest
 {
     [Required(ErrorMessage = "Hãy nhập số quầy."), StringLength(20)] public string Code { get; set; } = "";
@@ -65,6 +65,10 @@ public class SaveStallRequest
     [StringLength(20)] public string BankCode { get; set; } = "";
     [RegularExpression("^[0-9A-Za-z]{0,30}$", ErrorMessage = "Số tài khoản chỉ gồm chữ và số.")] public string BankAccount { get; set; } = "";
     [StringLength(100)] public string BankAccountName { get; set; } = "";
+    /// <summary>Cho quầy khác dùng những gì AI đã học từ hàng của quầy này. Chỉ có dãy số đặc trưng, không có ảnh.</summary>
+    public bool ShareLearning { get; set; }
+    /// <summary>Giờ dọn hàng: số phút từ 0 giờ. Để trống thì không nhắc giảm giá.</summary>
+    [Range(0, 1439, ErrorMessage = "Giờ dọn hàng không đúng.")] public int? ClosesAt { get; set; }
 }
 public class SetStallStatusRequest { [EnumDataType(typeof(StallStatus))] public StallStatus Status { get; set; } [StringLength(300)] public string? Note { get; set; } }
 public class SetStallOpenRequest { public bool IsOpen { get; set; } }
@@ -72,8 +76,8 @@ public record StallMemberDto(Guid UserId, string FullName, string Phone, Role Ro
 public class AddMemberRequest { [Required(ErrorMessage = "Hãy nhập số điện thoại.")] public string Phone { get; set; } = ""; }
 
 // ---- Danh mục và sản phẩm ----
-public record CategoryDto(Guid Id, string Name, int SortOrder);
-public class SaveCategoryRequest { [Required(ErrorMessage = "Hãy nhập tên nhóm hàng."), StringLength(100)] public string Name { get; set; } = ""; public int SortOrder { get; set; } }
+public record CategoryDto(Guid Id, string Name, int SortOrder, bool Fresh = false);
+public class SaveCategoryRequest { [Required(ErrorMessage = "Hãy nhập tên nhóm hàng."), StringLength(100)] public string Name { get; set; } = ""; public int SortOrder { get; set; } public bool Fresh { get; set; } }
 public record CatalogProductDto(Guid Id, Guid CategoryId, string CategoryName, string Name, string Aliases, Unit DefaultUnit);
 public class SaveCatalogProductRequest
 {
@@ -88,7 +92,8 @@ public class SaveCatalogProductRequest
 public record ProductDto(Guid Id, Guid StallId, string StallCode, string StallName, Guid CategoryId, string CategoryName, Guid? CatalogProductId,
     string Name, string Description, Unit Unit, decimal Price, DateTime PriceUpdatedAt, Availability Availability, string? ImageUrl);
 /// <summary>Thêm thông tin riêng của quầy: giá vốn, tồn kho.</summary>
-public record StallProductDto(ProductDto Product, decimal? CostPrice, StockMode StockMode, decimal Quantity, decimal LowStockThreshold, bool IsActive, int Version);
+public record StallProductDto(ProductDto Product, decimal? CostPrice, StockMode StockMode, decimal Quantity, decimal LowStockThreshold, bool IsActive, int Version,
+    bool Fresh = false, decimal? PriceBefore = null, DateTime? PriceBeforeAt = null);
 public class SaveProductRequest
 {
     /// <summary>Lấy từ danh mục chuẩn thì tìm kiếm và AI nhận đúng hơn.</summary>
@@ -101,6 +106,8 @@ public class SaveProductRequest
     [Range(0, 1_000_000_000, ErrorMessage = "Giá vốn không hợp lệ.")] public decimal? CostPrice { get; set; }
     [EnumDataType(typeof(StockMode))] public StockMode StockMode { get; set; } = StockMode.StatusOnly;
     [Range(0, 1_000_000, ErrorMessage = "Ngưỡng không hợp lệ.")] public decimal LowStockThreshold { get; set; }
+    /// <summary>Hàng tươi, nên bán hết trong ngày. Bỏ trống thì theo nhóm hàng.</summary>
+    public bool? Fresh { get; set; }
     /// <summary>Phiên bản đang sửa. Bỏ qua khi tạo mới.</summary>
     public int Version { get; set; }
 }

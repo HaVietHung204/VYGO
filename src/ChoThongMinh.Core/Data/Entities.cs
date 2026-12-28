@@ -66,11 +66,17 @@ public class Stall : Entity
     public StallStatus Status { get; set; } = StallStatus.Pending;
     public string? StatusNote { get; set; }
     public bool IsOpen { get; set; }
+    /// <summary>Chủ quầy đồng ý cho quầy khác dùng đặc trưng ảnh mà quầy này đã dạy AI.</summary>
+    public bool ShareLearning { get; set; }
+    /// <summary>Giờ dọn hàng, tính bằng phút từ 0 giờ theo giờ địa phương.</summary>
+    public int? ClosesAt { get; set; }
 }
 
 public class Category : Entity
 {
     public string Name { get; set; } = "";
+    /// <summary>Hàng tươi, để qua ngày thì mất giá.</summary>
+    public bool Fresh { get; set; }
     public int SortOrder { get; set; }
 }
 
@@ -107,6 +113,12 @@ public class StallProduct : Entity
     public decimal LowStockThreshold { get; set; }
     public string? ImageUrl { get; set; }
     public bool IsActive { get; set; } = true;
+    public bool Fresh { get; set; }
+    /// <summary>Người bán xác nhận hàng bị dập, héo.</summary>
+    public DateTime? DamagedAt { get; set; }
+    /// <summary>Giá trước khi giảm cuối ngày, để hôm sau trả lại.</summary>
+    public decimal? PriceBefore { get; set; }
+    public DateTime? PriceBeforeAt { get; set; }
     /// <summary>Tăng mỗi lần sửa thông tin; chống hai người ghi đè nhau.</summary>
     public int Version { get; set; } = 1;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;

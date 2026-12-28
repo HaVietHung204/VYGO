@@ -91,6 +91,10 @@ public static class Endpoints
         // Khoảng thời gian theo UTC; máy khách tự tính "hôm nay" theo giờ của mình.
         till.MapGet("/sales", (Guid id, DateTimeOffset? from, DateTimeOffset? to, int? page, int? size, SaleService s) => s.List(id, from, to, page ?? 1, size ?? 50));
         till.MapPost("/sales/{saleId:guid}/cancel", (Guid id, Guid saleId, SaleService s) => s.Cancel(id, saleId));
+        till.MapGet("/markdowns", (Guid id, int? offset, MarkdownService s) => s.Suggest(id, offset ?? 420));
+        till.MapPost("/markdowns", async (Guid id, ApplyMarkdownRequest r, MarkdownService s) => { await s.Apply(id, r); return Results.NoContent(); });
+        till.MapPost("/markdowns/end", async (Guid id, EndMarkdownsRequest r, MarkdownService s) => { await s.End(id, r); return Results.NoContent(); });
+        till.MapPut("/products/{productId:guid}/damaged", async (Guid id, Guid productId, SetActiveRequest r, MarkdownService s) => { await s.SetDamaged(id, productId, r.IsActive); return Results.NoContent(); });
         stalls.MapGet("/report", (Guid id, DateOnly from, DateOnly to, int? offset, ReportService s) => s.Get(id, from, to, offset ?? 420)).WithTags("Báo cáo");
         till.MapGet("/payment-qr", (Guid id, decimal amount, SaleService s) => s.Qr(id, amount));
         till.MapPost("/recognize", async (Guid id, IFormFile file, RecognitionService s, CancellationToken ct) => await s.Recognize(id, await Bytes(file, ct), ct))
@@ -111,6 +115,8 @@ public static class Endpoints
         till.MapPost("/analyze", async (Guid id, IFormFile file, AssistantService s, CancellationToken ct) => await s.Analyze(id, await Bytes(file, ct), ct))
             .WithTags("Trợ lý AI").RequireRateLimiting("ai").DisableAntiforgery().WithMetadata(new RequestSizeLimitAttribute(8 * 1024 * 1024));
 
+        till.MapPost("/voice", async (Guid id, IFormFile file, SpeechService s, CancellationToken ct) => await s.Command(id, await Bytes(file, ct), ct))
+            .RequireRateLimiting("ai").DisableAntiforgery().WithMetadata(new RequestSizeLimitAttribute(2 * 1024 * 1024));
         api.MapPost("/speech", async (IFormFile file, SpeechService s, CancellationToken ct) => new SpeechDto(await s.Read(await Bytes(file, ct), ct)))
             .WithTags("Trợ lý AI").RequireRateLimiting("ai").DisableAntiforgery().WithMetadata(new RequestSizeLimitAttribute(2 * 1024 * 1024));
 

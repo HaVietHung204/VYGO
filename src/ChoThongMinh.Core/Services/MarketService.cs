@@ -27,7 +27,7 @@ public class MarketService(AppDb db, Access access)
     }
 }
 
-public class StallService(AppDb db, Access access)
+public class StallService(AppDb db, Access access, SharedLearning shared)
 {
     static readonly System.Linq.Expressions.Expression<Func<Stall, StallDto>> ToDto =
         s => new StallDto(s.Id, s.MarketId, s.Market.Name, s.Code, s.Name, s.Zone, s.Description, s.Status, s.IsOpen);
@@ -62,7 +62,7 @@ public class StallService(AppDb db, Access access)
         var member = await access.IsMember(id);
         if (!member && !await access.IsManager(s.MarketId)) throw AppException.Forbidden();
         // Ban quản lý không cần tài khoản ngân hàng của quầy.
-        return new(ToDto.Compile()(s), s.Phone, member ? s.BankCode : "", member ? s.BankAccount : "", member ? s.BankAccountName : "", s.StatusNote);
+        return new(ToDto.Compile()(s), s.Phone, member ? s.BankCode : "", member ? s.BankAccount : "", member ? s.BankAccountName : "", s.StatusNote, s.ShareLearning, s.ClosesAt);
     }
 
     public async Task<StallDetailDto> Register(Guid marketId, SaveStallRequest r)
@@ -79,7 +79,7 @@ public class StallService(AppDb db, Access access)
         db.UserRoles.Add(new() { UserId = uid, Role = Role.StallOwner, StallId = s.Id, MarketId = marketId });
         access.Audit("stall.register", s.Id, s.Name, marketId);
         await db.SaveChangesAsync();
-        return new(await db.Stalls.Where(x => x.Id == s.Id).Select(ToDto).FirstAsync(), s.Phone, s.BankCode, s.BankAccount, s.BankAccountName, null);
+        return new(await db.Stalls.Where(x => x.Id == s.Id).Select(ToDto).FirstAsync(), s.Phone, s.BankCode, s.BankAccount, s.BankAccountName, null, s.ShareLearning, s.ClosesAt);
     }
 
     public async Task<StallDetailDto> Update(Guid id, SaveStallRequest r)
@@ -91,6 +91,7 @@ public class StallService(AppDb db, Access access)
         var changed = bank != $"{s.BankCode} {s.BankAccount}";
         access.Audit(changed ? "stall.change_bank" : "stall.update", id, changed ? "Đổi tài khoản nhận tiền" : "", s.MarketId);
         await db.SaveChangesAsync();
+        shared.Clear(); // rút lại đồng ý thì có hiệu lực ngay
         return await Detail(id);
     }
 
@@ -101,6 +102,8 @@ public class StallService(AppDb db, Access access)
         s.Code = code; s.Name = r.Name.Trim(); s.Zone = r.Zone.Trim(); s.Description = r.Description.Trim();
         s.Phone = r.Phone.Trim().Length == 0 ? "" : Texts.NormalizePhone(r.Phone) ?? throw AppException.Invalid("bad_phone", "Số điện thoại quầy không đúng.");
         s.BankCode = r.BankCode.Trim().ToUpperInvariant(); s.BankAccount = r.BankAccount; s.BankAccountName = r.BankAccountName.Trim();
+        if (s.ShareLearning != r.ShareLearning) { s.ShareLearning = r.ShareLearning; access.Audit(r.ShareLearning ? "stall.share_ai" : "stall.unshare_ai", s.Id, "", s.MarketId); }
+        s.ClosesAt = r.ClosesAt;
     }
 
     public async Task SetStatus(Guid id, SetStallStatusRequest r)

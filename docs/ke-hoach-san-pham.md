@@ -32,9 +32,9 @@ Trạng thái: **Xong**, **Đang làm**, **Chưa làm**, **Chờ** (cần thứ 
 
 | Việc | Xong khi | Trạng thái |
 |---|---|---|
-| Ra lệnh bằng giọng | "Cà chua, hai lăm nghìn" thì chọn món và đặt giá, người bán xác nhận | Chưa làm |
-| Quầy mới nhận ra món ngay | Dùng chung ảnh đã học theo danh mục chuẩn, quầy đồng ý mới chia sẻ | Chưa làm |
-| Nhắc giảm giá cuối ngày | Gợi ý theo tồn kho và ghi nhận dập héo, người bán quyết định | Chưa làm |
+| Ra lệnh bằng giọng | "Cà chua, hai lăm nghìn" thì chọn món và đặt giá, người bán xác nhận | Xong; mới đo bằng giọng máy đọc, cần thử giọng thật ở chợ |
+| Quầy mới nhận ra món ngay | Dùng chung ảnh đã học theo danh mục chuẩn, quầy đồng ý mới chia sẻ | Xong; cần đo lại bằng ảnh chợ thật |
+| Nhắc giảm giá cuối ngày | Gợi ý theo tồn kho và ghi nhận dập héo, người bán quyết định | Xong; mức giảm là quy tắc đặt trước |
 | Dự báo nên nhập bao nhiêu | Sai số đo được, tốt hơn lấy trung bình cùng thứ trong tuần | Chờ: vài tuần dữ liệu bán thật |
 
 ## Đợt 4: Triển khai nhiều quầy
@@ -49,7 +49,7 @@ Trạng thái: **Xong**, **Đang làm**, **Chưa làm**, **Chờ** (cần thứ 
 
 - **Đo lường:** cân dùng để mua bán có thể phải kiểm định. Nên mua cân đã kiểm định rồi nối vào, không tự chế phần đo. Hỏi cơ quan đo lường địa phương.
 - **Hóa đơn điện tử:** hỏi cơ quan thuế xem hộ kinh doanh ở chợ có phải xuất hóa đơn từ máy tính tiền không.
-- **Hình ảnh và giọng nói:** hiện chỉ xử lý trên máy, không lưu ảnh và tiếng nói. Nếu sau này lưu thì phải xin phép người dùng.
+- **Hình ảnh và giọng nói:** hiện chỉ xử lý trên máy, không lưu ảnh chụp trên cân và tiếng nói. Nếu sau này lưu thì phải xin phép người dùng.
 
 ## Hỏi người bán cân trước khi mua
 

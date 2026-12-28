@@ -45,6 +45,7 @@
                     @if (Owner) { <label>Giá vốn (chỉ chủ quầy thấy) <MoneyInput @bind-Value="_edit.CostPrice" /></label> }
                 </div>
                 <label>Ghi chú cho khách <InputText @bind-Value="_edit.Description" /></label>
+                <label class="check"><input type="checkbox" checked="@(_edit.Fresh ?? _cats.FirstOrDefault(c => c.Id == _edit.CategoryId)?.Fresh ?? false)" @onchange="e => _edit.Fresh = (bool)e.Value!" /> Hàng tươi, nên bán hết trong ngày</label>
                 <label class="check"><input type="checkbox" checked="@(_edit.StockMode == StockMode.Quantity)" @onchange="e => _edit.StockMode = (bool)e.Value! ? StockMode.Quantity : StockMode.StatusOnly" /> Theo dõi số lượng tồn</label>
                 @if (_edit.StockMode == StockMode.Quantity) { <label>Báo sắp hết khi còn từ <InputNumber @bind-Value="_edit.LowStockThreshold" step="any" min="0" /></label> }
                 <div class="row"><button class="main" disabled="@Busy">Lưu món</button><button type="button" @onclick="@(() => _edit = null)">Quay lại</button>
@@ -98,7 +99,7 @@
     {
         _tab = tab; _edit = null;
         if (tab == "nhan-vien") await Run(async () => _members = await Api.Get<List<StallMemberDto>>($"stalls/{Id}/members"));
-        if (tab == "thong-tin") _info = new() { Code = _s!.Stall.Code, Name = _s.Stall.Name, Zone = _s.Stall.Zone, Description = _s.Stall.Description, Phone = _s.Phone, BankCode = _s.BankCode, BankAccount = _s.BankAccount, BankAccountName = _s.BankAccountName };
+        if (tab == "thong-tin") _info = new() { Code = _s!.Stall.Code, Name = _s.Stall.Name, Zone = _s.Stall.Zone, Description = _s.Stall.Description, Phone = _s.Phone, BankCode = _s.BankCode, BankAccount = _s.BankAccount, BankAccountName = _s.BankAccountName, ShareLearning = _s.ShareLearning, ClosesAt = _s.ClosesAt };
     }
     Task ToggleOpen() => Run(async () => { await Api.Put($"stalls/{Id}/open", new SetStallOpenRequest { IsOpen = !_s!.Stall.IsOpen }); _s = await Api.Get<StallDetailDto>($"stalls/{Id}/detail"); });
     Task SaveInfo() => Run(async () => { await Api.Put($"stalls/{Id}", _info); _s = await Api.Get<StallDetailDto>($"stalls/{Id}/detail"); }, "Đã lưu");
@@ -113,7 +114,7 @@
     async Task Edit(StallProductDto? p)
     {
         _editing = p; _cq = ""; _found = []; _moves = []; _prices = []; _mv = new();
-        _edit = p is null ? new() : new() { CatalogProductId = p.Product.CatalogProductId, CategoryId = p.Product.CategoryId, Name = p.Product.Name, Description = p.Product.Description, Unit = p.Product.Unit, Price = p.Product.Price, CostPrice = p.CostPrice, StockMode = p.StockMode, LowStockThreshold = decimal.Parse(p.LowStockThreshold.ToString("G29")), Version = p.Version };
+        _edit = p is null ? new() : new() { CatalogProductId = p.Product.CatalogProductId, CategoryId = p.Product.CategoryId, Name = p.Product.Name, Description = p.Product.Description, Unit = p.Product.Unit, Price = p.Product.Price, CostPrice = p.CostPrice, StockMode = p.StockMode, Fresh = p.Fresh, LowStockThreshold = decimal.Parse(p.LowStockThreshold.ToString("G29")), Version = p.Version };
         if (p is not null) await Run(() => Details(p));
     }
     async Task Details(StallProductDto p)
@@ -127,7 +128,7 @@
         try { var r = await Api.Get<Page<CatalogProductDto>>($"catalog/products?size=8&q={Uri.EscapeDataString(q)}"); if (q == _cq) _found = r.Items; }
         catch (ApiException e) { Toast.Show(e.Message, true); }
     }
-    void Pick(CatalogProductDto c) { _edit!.CatalogProductId = c.Id; _edit.CategoryId = c.CategoryId; _edit.Name = c.Name; _edit.Unit = c.DefaultUnit; }
+    void Pick(CatalogProductDto c) { _edit!.CatalogProductId = c.Id; _edit.CategoryId = c.CategoryId; _edit.Name = c.Name; _edit.Unit = c.DefaultUnit; _edit.Fresh = _cats.FirstOrDefault(x => x.Id == c.CategoryId)?.Fresh; }
     async Task SaveProduct() { if (await Run(async () => { if (_editing is null) await Api.Post($"stalls/{Id}/products", _edit!); else await Api.Put($"products/{_editing.Product.Id}", _edit!); await Load(); }, "Đã lưu món")) _edit = null; }
     async Task Remove() { if (await Run(async () => { await Api.Put($"products/{_editing!.Product.Id}/active", new SetActiveRequest()); await Load(); }, "Đã ngừng bán món này")) _edit = null; }
     async Task Refresh() { await Load(); _editing = _items.First(i => i.P.Product.Id == _editing!.Product.Id).P; _edit!.Version = _editing.Version; await Details(_editing); }

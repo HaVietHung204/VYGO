@@ -8,16 +8,16 @@ public interface IFileStore { Task<string> Save(Stream content, string extension
 
 public class CatalogService(AppDb db, Access access)
 {
-    public Task<List<CategoryDto>> Categories() => db.Categories.OrderBy(c => c.SortOrder).ThenBy(c => c.Name).Select(c => new CategoryDto(c.Id, c.Name, c.SortOrder)).ToListAsync();
+    public Task<List<CategoryDto>> Categories() => db.Categories.OrderBy(c => c.SortOrder).ThenBy(c => c.Name).Select(c => new CategoryDto(c.Id, c.Name, c.SortOrder, c.Fresh)).ToListAsync();
 
     public async Task<CategoryDto> SaveCategory(Guid? id, SaveCategoryRequest r)
     {
         await access.RequireAdmin();
         var c = id is null ? new Category() : await db.Categories.FindAsync(id) ?? throw AppException.NotFound("nhóm hàng");
         if (id is null) db.Categories.Add(c);
-        c.Name = r.Name.Trim(); c.SortOrder = r.SortOrder;
+        c.Name = r.Name.Trim(); c.SortOrder = r.SortOrder; c.Fresh = r.Fresh;
         await db.SaveChangesAsync();
-        return new(c.Id, c.Name, c.SortOrder);
+        return new(c.Id, c.Name, c.SortOrder, c.Fresh);
     }
 
     public Task<Page<CatalogProductDto>> Products(string? q, Guid? categoryId, int page, int size) =>
@@ -66,7 +66,7 @@ public class ProductService(AppDb db, Access access, IFileStore files)
         var list = await q.AsNoTracking().Include(p => p.Stall).Include(p => p.Category).OrderBy(p => p.Name).ToListAsync();
         var dto = ToDto.Compile(); var r = new List<StallProductDto>();
         foreach (var p in list) // giá vốn chỉ chủ quầy thấy
-            r.Add(new(dto(p), await access.IsOwner(p.StallId) ? p.CostPrice : null, p.StockMode, p.Quantity, p.LowStockThreshold, p.IsActive, p.Version));
+            r.Add(new(dto(p), await access.IsOwner(p.StallId) ? p.CostPrice : null, p.StockMode, p.Quantity, p.LowStockThreshold, p.IsActive, p.Version, p.Fresh, p.PriceBefore, p.PriceBeforeAt));
         return r;
     }
 
@@ -99,8 +99,8 @@ public class ProductService(AppDb db, Access access, IFileStore files)
         CatalogProduct? std = null;
         if (r.CatalogProductId is not null) std = await db.CatalogProducts.FindAsync(r.CatalogProductId) ?? throw AppException.Invalid("bad_catalog", "Sản phẩm chuẩn không tồn tại.");
         var cat = std?.CategoryId ?? r.CategoryId;
-        if (!await db.Categories.AnyAsync(c => c.Id == cat)) throw AppException.Invalid("bad_category", "Hãy chọn nhóm hàng.");
-        p.CatalogProductId = std?.Id; p.CategoryId = cat; p.Name = r.Name.Trim(); p.Description = r.Description.Trim(); p.Unit = r.Unit;
+        var group = await db.Categories.FindAsync(cat) ?? throw AppException.Invalid("bad_category", "Hãy chọn nhóm hàng.");
+        p.Fresh = r.Fresh ?? (id is null ? group.Fresh : p.Fresh); p.CatalogProductId = std?.Id; p.CategoryId = cat; p.Name = r.Name.Trim(); p.Description = r.Description.Trim(); p.Unit = r.Unit;
         p.SearchText = Texts.Searchable($"{p.Name} {std?.Name} {std?.Aliases}");
         if (await access.IsOwner(p.StallId)) p.CostPrice = r.CostPrice is null ? null : Dong(r.CostPrice.Value);
         if (r.StockMode == StockMode.Quantity && p.StockMode != StockMode.Quantity) p.Availability = StockService.StatusFor(p.Quantity, r.LowStockThreshold);
@@ -109,10 +109,15 @@ public class ProductService(AppDb db, Access access, IFileStore files)
         return (await Private(db.StallProducts.Where(x => x.Id == p.Id)))[0];
     }
 
-    void ChangePrice(StallProduct p, decimal price)
+    void ChangePrice(StallProduct p, decimal price) => ChangePrice(db, access.UserId, p, price);
+    internal static void ChangePrice(AppDb db, Guid user, StallProduct p, decimal price)
     {
         Dong(price);
-        if (price != p.Price) db.PriceHistory.Add(new() { MarketId = p.MarketId, StallProductId = p.Id, OldPrice = p.Price, NewPrice = price, ChangedById = access.UserId });
+        if (price != p.Price)
+        {
+            db.PriceHistory.Add(new() { MarketId = p.MarketId, StallProductId = p.Id, OldPrice = p.Price, NewPrice = price, ChangedById = user });
+            (p.PriceBefore, p.PriceBeforeAt) = (null, null); // người bán đặt giá mới thì đợt giảm giá coi như xong
+        }
         p.Price = price; p.PriceUpdatedAt = p.UpdatedAt = DateTime.UtcNow; // giữ nguyên giá cũng là một lần xác nhận giá hôm nay
     }
 

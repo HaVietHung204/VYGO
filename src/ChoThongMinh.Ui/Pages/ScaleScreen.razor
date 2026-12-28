@@ -50,12 +50,13 @@
                         <button @onclick="Look" disabled="@_looking">@(_looking ? "Đang nhìn…" : "Nhận diện lại")</button>
                         <button @onclick="() => Analyze(true)" disabled="@_analyzing">@(_analyzing ? "Đang phân tích…" : "Phân tích ảnh")</button>
                         @if (_seen is { Items.Count: > 0 } s) { @foreach (var x in s.Items) { <button class="@(_p?.Id == x.ProductId ? "on" : "")" @onclick="() => Pick(x.ProductId)">@x.Name <small>@Math.Round(x.Similarity * 100)%</small></button> } }
-                        else if (_seen is not null) { <small>AI chưa học món nào của quầy. Bạn cứ chọn món rồi thêm vào hóa đơn, AI sẽ tự nhớ.</small> }
+                        else if (_seen is not null) { <small>AI chưa biết món nào của quầy. Bạn cứ chọn món rồi thêm vào hóa đơn, AI sẽ tự nhớ.</small> }
                         else { <small>Đặt hàng lên cân, AI sẽ đoán món. Nút số % là độ giống với ảnh đã học.</small> }
                         @if (_analysis is { } z)
                         {
                             @if (z.ProductId is { } pid && _p?.Id != pid) { <button @onclick="() => Pick(pid)">Có thể là @z.Name</button> }
                             else if (z.ProductId is null && z.Name != "") { <p class="look warn">Trông giống @z.Name.ToLower(), quầy chưa có món này.</p> }
+                            @if (z.Damaged && _p is not null && _damaged != _p.Id) { <button @onclick="Damaged">Ghi: @_p.Name bị dập</button> }
                             <p class="look @(z.Damaged ? "warn" : "")">@(z.Damaged ? "Có dấu hiệu dập, héo. " : "")@(z.Count is { } n ? $"Khoảng {n} cái. " : "")@z.Condition</p>
                         }
                     }
@@ -72,10 +73,26 @@
         </section>
 
         <section class="choose" aria-label="Chọn món">
-            <div class="chips tabs">@foreach (var (k, t) in new[] { ("mon", "Chọn món"), ("nau", "Gợi ý nấu"), ("don", "Đơn đặt" + (_orders.Count > 0 ? $" ({_orders.Count})" : "")), ("da-ban", "Đã bán"), ("in", "In") }) { <button class="@(_tab == k ? "on" : "")" @onclick="() => Open(k)">@t</button> }</div>
+            <div class="chips tabs">@foreach (var (k, t) in new[] { ("mon", "Chọn món"), ("nau", "Gợi ý nấu"), ("don", "Đơn đặt" + (_orders.Count > 0 ? $" ({_orders.Count})" : "")), ("giam", "Giảm giá" + (_marks is { Items.Count: > 0 and var c } ? $" ({c})" : "")), ("da-ban", "Đã bán"), ("in", "In") }) { <button class="@(_tab == k ? "on" : "")" @onclick="() => Open(k)">@t</button> }</div>
             @if (_tab == "mon")
             {
-                <input type="search" placeholder="Tìm món, gõ không dấu cũng được" aria-label="Tìm món" @bind="_q" @bind:event="oninput" />
+                @if (_tab == "mon" && Leftover.Count > 0)
+                {
+                    <div class="note"><p>@Leftover.Count món còn giá giảm từ hôm trước: @string.Join(", ", Leftover.Select(p => $"{p.Product.Name} {Texts.Money(p.PriceBefore!.Value)} → {Texts.Money(p.Product.Price)}")).</p>
+                        <div class="row"><button class="main" @onclick="() => EndMarks(true)" disabled="@Busy">Trả giá cũ</button><button @onclick="() => EndMarks(false)" disabled="@Busy">Giữ giá đang bán</button></div></div>
+                }
+                @if (Soon && _marks is { Items.Count: > 0 }) { <p class="note row between"><span>Sắp dọn hàng, có @_marks.Items.Count món nên xem lại giá.</span><button @onclick="@(() => Open("giam"))">Xem</button></p> }
+                @if (_heard is { } h)
+                {
+                    <div class="note" role="status"><p>Nghe được: <b>@h.Text</b></p>
+                        @{ var ps = _products.Where(p => h.ProductIds.Contains(p.Id)).ToList(); }
+                        @if (ps.Count == 0) { <p>Không thấy món này ở quầy. Hãy nói lại hoặc bấm chọn món.</p> }
+                        else if (ps.Count > 1) { <p>Bạn muốn món nào?</p> }
+                        else if (!h.Sure) { <p>Máy nghe chưa rõ tên món. Có phải món này không?</p> }
+                        <div class="row">@foreach (var p in ps) { <button class="@(ps.Count == 1 ? "main" : "")" @onclick="() => Accept(p, h)">@(ps.Count == 1 ? "Đúng: " : "")@p.Name, @Texts.Money(h.Price ?? p.Price)/@p.Unit.Name()@(h.Count is { } n && p.Unit != Unit.Kilogram ? $", {n} {p.Unit.Name()}" : "")</button> }<button @onclick="() => _heard = null">Bỏ</button></div>
+                        @if (h.Price is { } hp && ps.Any(p => p.Price > 0 && (hp >= p.Price * 2 || hp <= p.Price / 2))) { <p class="seen">Giá này khác nhiều so với giá đang bán@(ps.Count == 1 ? $" ({Texts.Money(ps[0].Price)})" : ""). Hãy xem kỹ.</p> }</div>
+                }
+                <div class="find"><input type="search" placeholder="Tìm món, gõ không dấu cũng được" aria-label="Tìm món" @bind="_q" @bind:event="oninput" /><Mic StallId="Id" OnCommand="c => _heard = c" Label="Nói món, giá" Disabled="@_offline" /></div>
                 @if (_products.Count == 0) { <p class="empty">Quầy chưa có món nào. <a href="@($"ban-hang/{Id}")">Thêm món</a></p> }
                 <div class="tiles">@foreach (var p in Shown)
                 {
@@ -139,6 +156,23 @@
                     </section>
                 }
             }
+            else if (_tab == "giam")
+            {
+                <p class="hint">Máy gợi ý theo hàng còn, sức bán 14 ngày qua và hàng bạn ghi là bị dập. Bạn quyết định giá.</p>
+                @if (_marks is null) { <p class="empty">Cần có mạng để xem gợi ý.</p> }
+                else
+                {
+                    @if (_marks.Days < 3) { <p class="note">Mới có @_marks.Days ngày bán trong 14 ngày qua, chưa đủ để đoán hàng dư. Tạm thời chỉ gợi ý món bị dập.</p> }
+                    @if (_marks.Items.Count == 0) { <p class="empty">Chưa có món nào cần giảm giá.</p> }
+                    @foreach (var m in _marks.Items)
+                    {
+                        <div class="part"><div class="row between"><b class="big">@m.Name</b><b>@Texts.Money(m.Price) → @Texts.Money(m.Suggested)</b></div>
+                            <p>@(m.Quantity is { } left ? $"Còn {Texts.Number(left)} {m.Unit.Name()}" + (m.Expected is { } e ? $", từ giờ tới tối thường bán {Texts.Number(e)} {m.Unit.Name()}. " : ". ") : "")@(m.Damaged ? "Hôm nay bị dập." : "")</p>
+                            @if (m.BelowCost) { <p class="seen">Thấp hơn giá vốn.</p> }
+                            <div class="row"><button class="main" @onclick="() => Mark(m, m.Suggested)" disabled="@Busy">Giảm còn @Texts.Money(m.Suggested)</button><button @onclick="@(() => { _mark = m; _pad = "mark"; })">Giá khác</button></div></div>
+                    }
+                }
+            }
             else if (_tab == "in")
             {
                 <div class="cols"><label>Giấy in phiếu <select @bind="Printer.Settings.Paper" @bind:after="Printer.Save"><option value="58">58 mm</option><option value="80">80 mm</option></select></label>
@@ -197,7 +231,7 @@
             }
         </section>
     </div>
-    @if (_pad is not null) { <NumPad @key="_pad" Title="@(_pad switch { "price" => "Giá bán " + _p!.Name, "count" => "Số lượng", _ => "Khách muốn chi tối đa" })" Suffix="@(_pad == "count" ? _p!.Unit.Name() : "đ")" Done="PadDone" Cancel="@(() => _pad = null)" /> }
+    @if (_pad is not null) { <NumPad @key="_pad" Title="@(_pad switch { "price" => "Giá bán " + _p!.Name, "count" => "Số lượng", "mark" => "Giảm giá " + _mark!.Name, _ => "Khách muốn chi tối đa" })" Suffix="@(_pad == "count" ? _p!.Unit.Name() : "đ")" Done="PadDone" Cancel="@(() => _pad = null)" /> }
 }
 @code {
     RenderFragment Dish(DishDto d) => @<text>
@@ -229,6 +263,11 @@
     /// <summary>Dữ liệu quầy giữ trên máy để mở được màn hình cân khi mất mạng.</summary>
     class Kept { public StallDetailDto Detail { get; set; } = null!; public List<ProductDto> Products { get; set; } = []; }
     StallDetailDto? _detail; bool _offline;
+    List<StallProductDto> _full = []; MarkdownListDto? _marks; MarkdownDto? _mark; DateTime _marksAt; VoiceCommandDto? _heard; Guid? _damaged;
+    /// <summary>Món còn giá giảm của hôm trước, chưa trả lại giá cũ.</summary>
+    List<StallProductDto> Leftover => _full.Where(p => p.PriceBefore is not null && p.PriceBeforeAt?.ToLocalTime().Date < DateTime.Today).ToList();
+    /// <summary>Từ 2 tiếng trước giờ dọn hàng tới 3 tiếng sau, kể cả khi vắt qua nửa đêm.</summary>
+    bool Soon => _detail?.ClosesAt is { } c && ((int)DateTime.Now.TimeOfDay.TotalMinutes - c + 120 + 1440) % 1440 <= 300;
     List<PendingSale> Waiting => Outbox.Items.Where(p => p.StallId == Id).ToList();
 
     ScaleReading R => Scale.Reading;
@@ -236,7 +275,7 @@
     decimal Quantity => ByWeight ? Math.Max(0, R.Net) : _count;
     bool CanAdd => _p is not null && _qr is null && Quantity > 0 && (!ByWeight || R.Stable && !R.Empty && !_added);
     /// <summary>Camera chắc chắn là món khác. Chỉ hỏi khi rất chắc và món đang chọn đã được dạy: món chưa dạy bị báo nhầm 10/70 khi đo thử.</summary>
-    RecognizedDto? Wrong => _cam && ByWeight && _p is not null && !_added && !R.Empty && _seen?.Items.FirstOrDefault() is { Sure: true } t && t.ProductId != _p.Id && t.ProductId != _keep && _seen.Learned.Contains(_p.Id) ? t : null;
+    RecognizedDto? Wrong => _cam && ByWeight && _p is not null && !_added && !R.Empty && _seen?.Items.FirstOrDefault() is { Sure: true } t && t.ProductId != _p.Id && t.ProductId != _keep && _seen.Learned.Contains(_p.Id) && _seen.Learned.Contains(t.ProductId) ? t : null;
     decimal Total => _bill.Sum(l => SaleMath.Amount(l.Quantity, l.Price));
     IEnumerable<ProductDto> Shown { get { var w = Texts.Searchable(_q).Split(' ', StringSplitOptions.RemoveEmptyEntries); return _products.Where(p => w.All(Texts.Searchable(p.Name).Contains)); } }
 
@@ -261,8 +300,8 @@
     static bool Down(ApiException e) => e.Status is 0 or >= 500;
     async Task LoadStall()
     {
-        var list = (await Api.Get<List<StallProductDto>>($"stalls/{Id}/products/manage", 8)).Select(p => p.Product).ToList(); _detail = await Api.Get<StallDetailDto>($"stalls/{Id}/detail", 8);
-        (_products, _stall) = (list, _detail.Stall); await Store.Set("ctm_quay_" + Id, new Kept { Detail = _detail, Products = _products });
+        var full = await Api.Get<List<StallProductDto>>($"stalls/{Id}/products/manage", 8); var list = full.Select(p => p.Product).ToList(); _detail = await Api.Get<StallDetailDto>($"stalls/{Id}/detail", 8);
+        _full = full; (_products, _stall) = (list, _detail.Stall); await Store.Set("ctm_quay_" + Id, new Kept { Detail = _detail, Products = _products });
     }
 
     void OnScale() => InvokeAsync(async () =>
@@ -293,6 +332,13 @@
     }
     /// <summary>Hóa đơn thay đổi thì là một yêu cầu mới.</summary>
     void Touch() { _request = Guid.CreateVersion7(); _last = null; }
+
+    // ---- Nói để chọn món, giảm giá cuối ngày ----
+    void Accept(ProductDto p, VoiceCommandDto h) { Pick(p.Id); if (h.Price is { } v) _price = v; if (h.Count is { } n && !ByWeight) _count = n; _heard = null; }
+    async Task LoadMarks() { _marksAt = DateTime.UtcNow; _marks = await Api.Get<MarkdownListDto>($"stalls/{Id}/markdowns?offset={(int)DateTimeOffset.Now.Offset.TotalMinutes}"); }
+    Task Mark(MarkdownDto m, decimal price) => Run(async () => { await Api.Post($"stalls/{Id}/markdowns", new ApplyMarkdownRequest { ProductId = m.ProductId, Price = price }); await LoadStall(); if (_p?.Id == m.ProductId) Pick(m.ProductId); await LoadMarks(); }, "Đã giảm giá, khách thấy giá mới");
+    Task EndMarks(bool restore) => Run(async () => { await Api.Post($"stalls/{Id}/markdowns/end", new EndMarkdownsRequest { ProductIds = Leftover.Select(p => p.Product.Id).ToList(), Restore = restore }); await LoadStall(); if (_p is not null) Pick(_p.Id); }, restore ? "Đã trả giá cũ" : "Đã giữ giá");
+    Task Damaged() => Run(async () => { var id = _p!.Id; await Api.Put($"stalls/{Id}/products/{id}/damaged", new SetActiveRequest { IsActive = true }); _damaged = id; await LoadMarks(); }, "Đã ghi. Xem gợi ý ở thẻ Giảm giá");
 
     async Task ToggleVoice() { if (!await Speaker.Set(!Speaker.On)) Toast.Show("Máy chưa có giọng đọc tiếng Việt. Vào cài đặt ngôn ngữ của máy để thêm, rồi mở lại trình duyệt.", true); }
 
@@ -374,6 +420,7 @@
                 if (await Outbox.Flush() is > 0 and var n) { Toast.Show($"Đã gửi {n} hóa đơn bán lúc mất mạng"); if (_tab == "da-ban") await LoadSales(); }
                 await LoadOrders();
                 if (_offline) { await LoadStall(); _offline = false; }
+                if (Soon && DateTime.UtcNow - _marksAt > TimeSpan.FromMinutes(5)) await LoadMarks();
             }
             catch (ApiException e) { if (Down(e)) _offline = true; }
             StateHasChanged();
@@ -435,7 +482,7 @@
 
     // ---- Các thẻ ----
     async Task Open(string t) { _tab = t; if (!_offline || t == "nau") await Run(Load); }
-    Task Load() => _tab == "nau" ? LoadDishes() : _tab == "da-ban" ? LoadSales() : _tab == "don" ? LoadOrders() : Task.CompletedTask;
+    Task Load() => _tab == "nau" ? LoadDishes() : _tab == "da-ban" ? LoadSales() : _tab == "don" ? LoadOrders() : _tab == "giam" ? LoadMarks() : Task.CompletedTask;
     async Task LoadSales() { _cancel = null; _sales = (await Api.Get<Page<SaleDto>>($"stalls/{Id}/sales?size=100&from={Uri.EscapeDataString(new DateTimeOffset(DateTime.Today).ToString("o"))}")).Items; }
     async Task LoadDishes() => _dishes = await Api.Get<List<DishDto>>($"markets/{_stall!.MarketId}/dishes?stallId={Id}&people={_people}{(_budget is null ? "" : $"&budget={_budget:0}")}{string.Concat(_bill.Select(l => l.P.Id).Distinct().Select(i => "&have=" + i))}");
     Task Cancel(SaleDto s) => Run(async () => { await Api.Post($"stalls/{Id}/sales/{s.Id}/cancel", new { }); if (_last?.Id == s.Id) _last = null; await LoadSales(); }, "Đã hủy hóa đơn");
@@ -443,7 +490,7 @@
     async Task PadDone(decimal v)
     {
         var k = _pad; _pad = null;
-        if (k == "price") _price = v; else if (k == "count") _count = Math.Max(1, (int)Math.Min(v, 100_000)); else { _budget = v == 0 ? null : v; await Run(LoadDishes); }
+        if (k == "price") _price = v; else if (k == "mark") await Mark(_mark!, v); else if (k == "count") _count = Math.Max(1, (int)Math.Min(v, 100_000)); else { _budget = v == 0 ? null : v; await Run(LoadDishes); }
     }
 
     public async ValueTask DisposeAsync()

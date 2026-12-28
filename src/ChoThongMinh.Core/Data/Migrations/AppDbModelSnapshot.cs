@@ -108,6 +108,9 @@ namespace ChoThongMinh.Core.Data.Migrations
                         .HasPrecision(6)
                         .HasColumnType("datetime(6)");
 
+                    b.Property<bool>("Fresh")
+                        .HasColumnType("tinyint(1)");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -547,6 +550,9 @@ namespace ChoThongMinh.Core.Data.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("varchar(500)");
 
+                    b.Property<int?>("ClosesAt")
+                        .HasColumnType("int");
+
                     b.Property<string>("Code")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -576,6 +582,9 @@ namespace ChoThongMinh.Core.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(500)
                         .HasColumnType("varchar(500)");
+
+                    b.Property<bool>("ShareLearning")
+                        .HasColumnType("tinyint(1)");
 
                     b.Property<int>("Status")
                         .HasColumnType("int");
@@ -620,10 +629,17 @@ namespace ChoThongMinh.Core.Data.Migrations
                         .HasPrecision(6)
                         .HasColumnType("datetime(6)");
 
+                    b.Property<DateTime?>("DamagedAt")
+                        .HasPrecision(6)
+                        .HasColumnType("datetime(6)");
+
                     b.Property<string>("Description")
                         .IsRequired()
                         .HasMaxLength(500)
                         .HasColumnType("varchar(500)");
+
+                    b.Property<bool>("Fresh")
+                        .HasColumnType("tinyint(1)");
 
                     b.Property<string>("ImageUrl")
                         .HasMaxLength(500)
@@ -647,6 +663,14 @@ namespace ChoThongMinh.Core.Data.Migrations
                     b.Property<decimal>("Price")
                         .HasPrecision(14, 3)
                         .HasColumnType("decimal(14,3)");
+
+                    b.Property<decimal?>("PriceBefore")
+                        .HasPrecision(14, 3)
+                        .HasColumnType("decimal(14,3)");
+
+                    b.Property<DateTime?>("PriceBeforeAt")
+                        .HasPrecision(6)
+                        .HasColumnType("datetime(6)");
 
                     b.Property<DateTime>("PriceUpdatedAt")
                         .HasPrecision(6)

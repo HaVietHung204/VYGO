@@ -8,6 +8,11 @@
         <label>Điện thoại quầy <InputText @bind-Value="Model.Phone" type="tel" /></label>
     </div>
     <label>Giới thiệu ngắn <InputTextArea @bind-Value="Model.Description" rows="2" /></label>
+    <h3>Trên màn hình cân</h3>
+    <label>Giờ dọn hàng <input type="time" value="@(Model.ClosesAt is { } m ? $"{m / 60:00}:{m % 60:00}" : "")" @onchange="@(e => Model.ClosesAt = TimeOnly.TryParse(e.Value?.ToString(), out var t) ? t.Hour * 60 + t.Minute : null)" /></label>
+    <p class="hint">Trước giờ này 2 tiếng, cân gợi ý giảm giá hàng tươi còn dư. Để trống thì không nhắc.</p>
+    <label class="check"><InputCheckbox @bind-Value="Model.ShareLearning" /> Cho quầy khác dùng những gì AI đã học từ hàng của tôi</label>
+    <p class="hint">Chỉ chia sẻ dãy số mô tả hình dáng món hàng, không có ảnh, giá hay doanh thu. Tắt lúc nào cũng được.</p>
     <h3>Tài khoản nhận tiền</h3>
     <p class="hint">Dùng để tạo mã QR chuyển khoản. Khách trả thẳng vào tài khoản này.</p>
     <div class="cols">

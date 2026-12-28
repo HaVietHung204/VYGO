@@ -1,12 +1,15 @@
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
+using ChoThongMinh.Contracts;
+using ChoThongMinh.Core.Data;
+using Microsoft.EntityFrameworkCore;
 using Whisper.net;
 
 namespace ChoThongMinh.Core.Services;
 
-/// <summary>Đổi tiếng nói thành chữ. Đầu vào: âm thanh 16 kHz một kênh, giá trị từ -1 đến 1.</summary>
-public interface ISpeechModel { Task<string> Read(float[] samples, CancellationToken ct); }
+/// <summary>Đổi tiếng nói thành chữ. Đầu vào: âm thanh 16 kHz một kênh, giá trị từ -1 đến 1. hint: các từ có thể gặp, giúp nghe đúng tên món.</summary>
+public interface ISpeechModel { Task<string> Read(float[] samples, string? hint, CancellationToken ct); }
 
 /// <summary>Whisper large-v3-turbo (MIT) chạy bằng CPU ngay trên máy. Lần đầu tự tải 574 MB, sau đó không cần mạng.</summary>
 public sealed class WhisperSpeech(string dir) : ISpeechModel, IDisposable
@@ -26,7 +29,7 @@ public sealed class WhisperSpeech(string dir) : ISpeechModel, IDisposable
         System.IO.File.Move(tmp, File, true);
     }
 
-    public async Task<string> Read(float[] samples, CancellationToken ct)
+    public async Task<string> Read(float[] samples, string? hint, CancellationToken ct)
     {
         await _gate.WaitAsync(ct); // mỗi lúc một câu, vì mỗi câu đã dùng nhiều nhân CPU
         try
@@ -41,7 +44,9 @@ public sealed class WhisperSpeech(string dir) : ISpeechModel, IDisposable
                 }
                 _factory = WhisperFactory.FromPath(File);
             }
-            await using var p = _factory.CreateBuilder().WithLanguage("vi").WithThreads(Math.Min(8, Environment.ProcessorCount)).WithNoContext().Build();
+            var b = _factory.CreateBuilder().WithLanguage("vi").WithThreads(Math.Min(8, Environment.ProcessorCount)).WithNoContext();
+            if (hint is not null) b.WithPrompt(hint);
+            await using var p = b.Build();
             var text = new StringBuilder();
             await foreach (var s in p.ProcessAsync(samples, ct)) if (s.NoSpeechProbability < 0.6f) text.Append(s.Text);
             return text.ToString().Trim();
@@ -51,15 +56,36 @@ public sealed class WhisperSpeech(string dir) : ISpeechModel, IDisposable
     public void Dispose() { _factory?.Dispose(); _gate.Dispose(); }
 }
 
-public class SpeechService(Access access, ISpeechModel model)
+public class SpeechService(AppDb db, Access access, ISpeechModel model)
 {
     public async Task<string> Read(byte[] wav, CancellationToken ct)
     {
         await access.RequireUser();
+        return await Hear(wav, null, ct);
+    }
+
+    /// <summary>Người bán nói tên món và giá. Chỉ hiểu câu nói, không tự đổi gì.</summary>
+    public async Task<VoiceCommandDto> Command(Guid stallId, byte[] wav, CancellationToken ct)
+    {
+        await access.RequireMember(stallId);
+        var list = (await db.StallProducts.AsNoTracking().Where(p => p.StallId == stallId && p.IsActive).OrderBy(p => p.Name).Select(p => new { p.Id, p.Name, Aliases = p.CatalogProduct == null ? "" : p.CatalogProduct.Aliases }).ToListAsync(ct)).Select(p => (p.Id, p.Name, p.Aliases)).ToList();
+        if (list.Count == 0) throw AppException.Conflict("no_products", "Quầy chưa có món nào.");
+        return VoiceCommand.Parse(await Hear(wav, Hint(list.Select(p => p.Name)), ct), list);
+    }
+    /// <summary>Câu mẫu viết số bằng chữ, để máy nghe viết theo cách đó. Viết chữ số thì "hai lăm nghìn" hay thành "2, 5.000".</summary>
+    static string Hint(IEnumerable<string> names)
+    {
+        var all = names.ToList(); var list = string.Join(", ", all); if (list.Length > 300) list = list[..300];
+        return $"Các món: {list}. {all[0]} ba mươi mốt nghìn, {all[^1]} bốn mươi ba nghìn một ký, sáu bó bảy nghìn.";
+    }
+
+    async Task<string> Hear(byte[] wav, string? hint, CancellationToken ct)
+    {
         var s = Samples(wav);
         // Whisper hay bịa chữ khi nghe khoảng lặng, nên chặn trước.
         if (s.Length < 16000 * 3 / 10 || Math.Sqrt(s.Average(x => (double)x * x)) < 0.002) throw AppException.Invalid("no_speech", "Chưa nghe rõ. Hãy nói gần micro hơn.");
-        var text = await model.Read(s, ct);
+        // Nói ngay khi vừa bấm thì âm đầu hay bị nghe sai; chèn nửa giây im lặng phía trước.
+        var text = await model.Read([.. new float[8000], .. s], hint, ct);
         return text.Any(char.IsLetterOrDigit) ? text.Length > 500 ? text[..500] : text : throw AppException.Invalid("no_speech", "Chưa nghe rõ. Hãy nói gần micro hơn.");
     }
 
