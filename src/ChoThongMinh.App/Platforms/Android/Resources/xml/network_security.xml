@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- cleartext: để thử với máy chủ http trong mạng nội bộ. Ứng dụng tự chặn http ra ngoài, xem ServerUrl. user: tin chứng chỉ của máy chủ chợ mà người dùng đã cài vào điện thoại. -->
+<network-security-config>
+  <base-config cleartextTrafficPermitted="true">
+    <trust-anchors>
+      <certificates src="system" />
+      <certificates src="user" />
+    </trust-anchors>
+  </base-config>
+</network-security-config>

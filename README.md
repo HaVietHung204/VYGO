@@ -25,7 +25,7 @@ Web app và API cho chợ truyền thống. Viết bằng C# / .NET 10, Blazor W
 
 Bảng dữ liệu được tạo và nâng cấp tự động khi khởi động.
 
-Mật khẩu `cho_dev_local` chỉ dùng trên máy lập trình. Khi đưa lên mạng: đổi mật khẩu MySQL, đặt chuỗi kết nối bằng biến môi trường `ConnectionStrings__Main`, dùng HTTPS và đặt `ASPNETCORE_ENVIRONMENT=Production`.
+Mật khẩu `cho_dev_local` chỉ dùng trên máy lập trình. Khi đưa lên mạng: đổi mật khẩu MySQL, đặt chuỗi kết nối bằng biến môi trường `ConnectionStrings__Main`, dùng HTTPS với tên miền thật và đặt `ASPNETCORE_ENVIRONMENT=Production`.
 
 ## Bộ cài cho Windows
 
@@ -48,6 +48,33 @@ Chép tệp zip sang máy cần cài, giải nén, bấm đúp `CaiDat.exe` rồ
 - Bộ cài chưa có chữ ký số nên Windows sẽ cảnh báo; bấm **More info**, **Run anyway**.
 - Máy đang lập trình mà cài thêm thì chọn cơ sở dữ liệu và cổng web khác, để hai bản không dùng chung.
 - Đã phát chương trình đọc cân bản mới qua mạng thì đóng gói kèm số bản, ví dụ `-p:ScaleVersion=1.2.0`, để cân không tải lại bản cũ.
+
+## Dùng từ điện thoại và máy khác trong mạng (HTTPS)
+
+Trình duyệt chỉ cho dùng camera, micro và bán khi mất mạng ở `localhost` hoặc HTTPS. Máy chủ tự lập chứng chỉ cho mạng nội bộ, không cần tên miền.
+
+1. Cài bằng bộ cài và trả lời **co** ở câu cho máy khác dùng. Đang lập trình thì chạy: `dotnet run --project src/ChoThongMinh.Api -- --Listen http://0.0.0.0:5080 --Https:Port 5443`
+2. Trên máy chủ, mở http://localhost:5080/ket-noi để xem địa chỉ và mã chứng chỉ.
+3. Trên máy khác, mở địa chỉ đó, tải chứng chỉ, đối chiếu mã rồi cài theo hướng dẫn trên trang. Mỗi máy làm một lần.
+4. Mở `https://địa-chỉ-máy-chủ:5443`.
+
+- Cài máy cân ở máy khác thì gõ địa chỉ `http` của máy chủ. Bộ cài tự cài chứng chỉ sau khi bạn đối chiếu mã.
+- Lần đầu nối cân thật, Chrome có thể hỏi quyền truy cập thiết bị hoặc ứng dụng trên máy này; bấm cho phép.
+- Địa chỉ máy chủ đổi thì chứng chỉ tự cấp lại, nhưng phải mở địa chỉ mới. Nên đặt địa chỉ cố định cho máy chủ trong bộ phát Wi-Fi.
+- Chứng chỉ gốc nằm ở `https/goc.pfx` trong thư mục dữ liệu. Đừng chép tệp này cho ai. Nó chỉ có giá trị với địa chỉ mạng nội bộ.
+- Đặt `Https:Only` là `true` để API từ chối `http` từ máy khác. App điện thoại khi đó phải nối bằng `https`.
+
+## Thử tải
+
+Giả làm nhiều cân cùng bán và nhiều khách cùng tìm hàng, rồi kiểm lại hóa đơn và tồn kho. Dùng cơ sở dữ liệu trống dựng riêng; công cụ tự dừng nếu máy chủ đã có dữ liệu khác.
+
+```
+mysql -u root -p -e "create database chothongminh_thutai character set utf8mb4 collate utf8mb4_0900_ai_ci"
+dotnet run -c Release --project src/ChoThongMinh.Api -- --Listen http://localhost:5085 --DataDir App_Data/thutai --Backup:Enabled false --RateLimit:AuthPerMinute 1000000 --RateLimit:AllPerMinute 1000000 --ConnectionStrings:Main "Server=localhost;Database=chothongminh_thutai;User=cho;Password=cho_dev_local"
+dotnet run -c Release --project tests/ChoThongMinh.Load -- --can 50 --khach 50 --giay 45 --mon 20
+```
+
+Chạy lệnh cuối ở cửa sổ khác. Xong thì xóa `chothongminh_thutai`. Công cụ chưa đo trợ lý AI và giọng nói.
 
 ## Trình diễn
 
@@ -142,7 +169,7 @@ Muốn có tệp APK để chép vào điện thoại: `dotnet build src/ChoThon
 
 Lệnh cuối cần điện thoại cắm USB đã bật gỡ lỗi, hoặc máy ảo Android. Lần đầu mở, app hỏi địa chỉ máy chủ:
 
-- Trong nhà: gõ địa chỉ máy tính, ví dụ `192.168.1.10:5080`. Máy chủ phải nghe ở mạng nội bộ (`--urls http://0.0.0.0:5080`) và tường lửa Windows phải cho qua.
+- Trong nhà: gõ địa chỉ máy tính, ví dụ `192.168.1.10:5080`. Máy chủ phải nghe ở mạng nội bộ (`--Listen http://0.0.0.0:5080`) và tường lửa Windows phải cho qua. Đã cài chứng chỉ vào điện thoại thì nên gõ `https://192.168.1.10:5443`.
 - Ngoài mạng nội bộ: bắt buộc HTTPS, app tự từ chối `http`.
 
 Trong app không có màn hình cân và in phiếu, vì hai việc đó làm trên máy cân.
@@ -206,6 +233,7 @@ AI chỉ đề xuất món. Giá, tổng tiền, giới hạn số tiền và da
 | `src/ChoThongMinh.Ui` | Giao diện dùng chung (web bây giờ, .NET MAUI sau này) |
 | `src/ChoThongMinh.Web` | Vỏ chạy trên trình duyệt |
 | `tests/ChoThongMinh.Tests` | Kiểm thử trên MySQL thật, tự tạo và xóa cơ sở dữ liệu tạm |
+| `tests/ChoThongMinh.Load` | Công cụ thử tải |
 | `docs/ke-hoach-san-pham.md` | Ý tưởng, thứ tự làm và trạng thái |
 | `docs` | Tài liệu phân tích tổng thể. Phần công nghệ trong đó đề xuất NestJS/PostgreSQL; mã nguồn này dùng C#/MySQL |
 

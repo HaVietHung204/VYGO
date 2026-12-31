@@ -2,7 +2,7 @@
 const CACHE = "ctm-1", HASHED = /\/_framework\/.+\.[a-z0-9]{10}\.\w+$/; // tên có mã băm: nội dung không đổi
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));
-const skip = u => u.origin !== location.origin || /^\/(api|api-docs|openapi|health)(\/|$)/.test(u.pathname);
+const skip = u => u.origin !== location.origin || /^\/(api|api-docs|openapi|health|ket-noi|chung-chi\.crt)(\/|$)/.test(u.pathname);
 
 self.addEventListener("fetch", e => {
     const u = new URL(e.request.url);

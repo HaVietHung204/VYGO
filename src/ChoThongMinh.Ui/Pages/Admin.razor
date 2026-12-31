@@ -29,6 +29,7 @@
     }
     else if (_tab == "can")
     {
+        @if (_https is { On: true } h) { <p class="note">Điện thoại và máy cân khác trong mạng: làm theo <a href="@(Api.Server.TrimEnd('/') + "/ket-noi")" target="_blank">trang nối máy</a> để cài chứng chỉ, rồi mở @string.Join(" hoặc ", h.Addresses).</p> }
         <h2>Các cân đang dùng</h2>
         @if (_key is { } nk) { <p class="note">Khóa của cân: <b>@nk.Key</b><br />Ghi vào <b>Key</b> trong scale.json trên máy cân, và ghi <b>Server</b> là @Api.Server. Khóa này chỉ hiện một lần.</p> }
         @if (_scales.Count == 0) { <p class="empty">Chưa có cân nào. Thêm cân để biết cân nào đang hỏng và để cân tự nhận bản mới.</p> }
@@ -126,8 +127,8 @@ else { <h1>Quản trị</h1><p>Bạn không có quyền vào trang này.</p> }
     }
     Task Status(StallDto s, StallStatus st) => Run(async () => { await Api.Put($"stalls/{s.Id}/status", new SetStallStatusRequest { Status = st }); _stalls = await Api.Get<List<StallDto>>($"markets/{_market}/stalls"); }, st.Name());
     Task SaveMarket() => Run(async () => { if (_mid is null) await Api.Post("markets", _m); else await Api.Put($"markets/{_mid}", _m); _mid = null; _m = new(); await LoadMarkets(); if (_market == default) _market = _markets[0].Id; }, "Đã lưu chợ");
-    List<ScaleDeviceDto> _scales = []; List<ScaleReleaseDto> _releases = []; ScaleKeyDto? _key; string _scale = "";
-    async Task Scales() { _scales = await Api.Get<List<ScaleDeviceDto>>("scales"); _releases = await Api.Get<List<ScaleReleaseDto>>("scales/releases"); }
+    List<ScaleDeviceDto> _scales = []; List<ScaleReleaseDto> _releases = []; ScaleKeyDto? _key; string _scale = ""; HttpsInfoDto? _https;
+    async Task Scales() { _scales = await Api.Get<List<ScaleDeviceDto>>("scales"); _releases = await Api.Get<List<ScaleReleaseDto>>("scales/releases"); _https = await Api.Get<HttpsInfoDto>("https"); }
     Task AddScale() => Run(async () => { _key = await Api.Post<ScaleKeyDto>("scales", new SaveScaleDeviceRequest { Name = _scale }); _scale = ""; await Scales(); }, "Đã thêm cân");
     Task NewKey(ScaleDeviceDto d) => Run(async () => _key = await Api.Post<ScaleKeyDto>($"scales/{d.Id}/key", new { }), "Khóa cũ hết dùng được");
     Task Pilot(ScaleDeviceDto d) => Run(async () => { await Api.Put($"scales/{d.Id}", new SaveScaleDeviceRequest { Name = d.Name, Pilot = !d.Pilot }); await Scales(); });

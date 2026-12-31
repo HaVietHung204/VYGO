@@ -48,6 +48,11 @@ public class DiskFileStore(string dir) : IFileStore
         await content.CopyToAsync(f, ct);
         return "/files/" + name;
     }
+    public void Delete(string url)
+    {
+        if (!url.StartsWith("/files/")) return;
+        try { File.Delete(Path.Combine(dir, Path.GetFileName(url))); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* Đang có người xem ảnh cũ: để lại, không ảnh hưởng gì. */ }
+    }
 }
 
 /// <summary>Mọi lỗi trả về ProblemDetails có "code" cố định và "detail" tiếng Việt.</summary>

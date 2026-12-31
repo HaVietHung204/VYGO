@@ -5,7 +5,6 @@ using ChoThongMinh.Contracts;
 using ChoThongMinh.Core.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
-using SkiaSharp;
 
 namespace ChoThongMinh.Core.Services;
 
@@ -49,19 +48,6 @@ public class AssistantService(AppDb db, Access access, DishService dishes, IAssi
     }
     static string Cut(string? s, int n) => (s = (s ?? "").Trim()).Length > n ? s[..n] : s;
 
-    /// <summary>Đọc được ảnh mới gửi cho AI, và thu nhỏ để trả lời nhanh.</summary>
-    static byte[]? Shrink(byte[]? image)
-    {
-        if (image is null) return null;
-        using var codec = SKCodec.Create(new MemoryStream(image));
-        if (codec is null || (long)codec.Info.Width * codec.Info.Height > 40_000_000) throw AppException.Invalid("bad_image", "Ảnh không đọc được hoặc quá lớn.");
-        using var src = SKBitmap.Decode(codec) ?? throw AppException.Invalid("bad_image", "Ảnh không đọc được.");
-        var k = Math.Min(1f, 896f / Math.Max(src.Width, src.Height));
-        using var small = src.Resize(new SKImageInfo(Math.Max(1, (int)(src.Width * k)), Math.Max(1, (int)(src.Height * k))), new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear));
-        using var data = small.Encode(SKEncodedImageFormat.Jpeg, 88);
-        return data.ToArray();
-    }
-
     /// <summary>Khách nói tự do, gửi ảnh, hoặc cả hai: ảnh món muốn nấu, ảnh tủ lạnh, tờ giấy đi chợ.</summary>
     public async Task<AssistantReplyDto> Ask(Guid marketId, Guid? stallId, string? text, byte[]? image, Guid[] have, CancellationToken ct)
     {
@@ -69,7 +55,7 @@ public class AssistantService(AppDb db, Access access, DishService dishes, IAssi
         text = (text ?? "").Trim();
         if (text.Length == 0 && image is null) throw AppException.Invalid("empty", "Hãy nói bạn muốn gì hoặc gửi một tấm ảnh.");
         if (text.Length > 500) throw AppException.Invalid("too_long", "Câu hỏi dài quá 500 chữ.");
-        var jpeg = Shrink(image);
+        var jpeg = image is null ? null : Photos.Clean(image, 896); // thu nhỏ để trả lời nhanh
         var goods = await dishes.Load(marketId, stallId, have);
         var selling = goods.Selling.ToList();
         if (selling.Count == 0) throw AppException.Conflict("nothing_on_sale", "Chợ chưa có quầy nào đang mở bán.");
@@ -142,7 +128,7 @@ public class AssistantService(AppDb db, Access access, DishService dishes, IAssi
     /// <summary>Phần hỏi AI, tách riêng để bộ đo AI dùng đúng câu hỏi này.</summary>
     public static async Task<Look> See(IAssistantModel ai, List<(string Name, string Aliases)> products, byte[] image, CancellationToken ct)
     {
-        var jpeg = Shrink(image);
+        var jpeg = Photos.Clean(image, 896);
         var names = products.Select(p => p.Name).Distinct().ToArray();
         var system = $"""
             Bạn nhìn ảnh chụp hàng đặt trên cân ở chợ Việt Nam.

@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ChoThongMinh.Core.Services;
 
-public interface IFileStore { Task<string> Save(Stream content, string extension, CancellationToken ct); }
+public interface IFileStore { Task<string> Save(Stream content, string extension, CancellationToken ct); void Delete(string url); }
 
 public class CatalogService(AppDb db, Access access)
 {
@@ -160,13 +160,10 @@ public class ProductService(AppDb db, Access access, IFileStore files)
     {
         var p = await Load(id);
         using var ms = new MemoryStream(); await content.CopyToAsync(ms, ct);
-        var b = ms.GetBuffer().AsSpan(0, (int)ms.Length);
-        // Nhận dạng theo nội dung, không tin tên tệp.
-        var ext = b.StartsWith((ReadOnlySpan<byte>)[0xFF, 0xD8, 0xFF]) ? ".jpg" : b.StartsWith((ReadOnlySpan<byte>)[0x89, 0x50, 0x4E, 0x47]) ? ".png"
-            : b.Length > 12 && b[..4].SequenceEqual("RIFF"u8) && b[8..12].SequenceEqual("WEBP"u8) ? ".webp" : throw AppException.Invalid("bad_image", "Ảnh phải là JPG, PNG hoặc WebP.");
-        ms.Position = 0;
-        p.ImageUrl = await files.Save(ms, ext, ct); p.UpdatedAt = DateTime.UtcNow;
+        using var clean = new MemoryStream(await Task.Run(() => Photos.Clean(ms.ToArray(), 1200), ct));
+        var old = p.ImageUrl; p.ImageUrl = await files.Save(clean, ".jpg", ct); p.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
+        if (old is not null) files.Delete(old);
         return p.ImageUrl;
     }
 }

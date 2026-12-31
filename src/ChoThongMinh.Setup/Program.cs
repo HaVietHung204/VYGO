@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Win32;
@@ -70,7 +71,7 @@ class Setup
         var app = Path.Combine(_apps, "MayChu"); var data = Path.Combine(_data, "MayChu"); var demo = Path.Combine(_data, "TrinhDien"); var config = Path.Combine(data, "appsettings.Local.json");
         var from = Payload("may-chu", ServerExe);
         Protect(data, $"{Service}:(OI)(CI)M"); Protect(demo, $"{Users}:(OI)(CI)M");
-        if (!File.Exists(config)) Database(config, Path.Combine(demo, "appsettings.Local.json")); else Step("Giữ nguyên dữ liệu và cài đặt của lần cài trước");
+        if (!File.Exists(config)) Database(config, Path.Combine(demo, "appsettings.Local.json")); else { Step("Giữ nguyên dữ liệu và cài đặt của lần cài trước"); AddHttps(config); }
         var was = StopService(Server);
         try { Replace(from, app); } catch when (was) { Tool("sc.exe", ["start", Server]); throw; }
 
@@ -78,9 +79,9 @@ class Setup
         if (Exec(Path.Combine(app, ServerExe), ["--DataDir", data, "--migrate", "true"], out var log) != 0) throw new SetupException("Không tạo được bảng dữ liệu.\n" + Tail(log));
         Step("Đặt chương trình tự chạy khi bật máy");
         CreateService(Server, "Chợ thông minh", $"\"{Path.Combine(app, ServerExe)}\" --DataDir \"{data}\"", MySqlService());
-        using var json = JsonDocument.Parse(File.ReadAllText(config)); var listen = json.RootElement.GetProperty("Listen").GetString()!; var port = listen[(listen.LastIndexOf(':') + 1)..];
+        using var json = JsonDocument.Parse(File.ReadAllText(config)); var listen = json.RootElement.GetProperty("Listen").GetString()!; var port = listen[(listen.LastIndexOf(':') + 1)..]; var tls = json.RootElement.TryGetProperty("Https", out var h) ? h.GetProperty("Port").GetInt32() : 0;
         Tool("netsh.exe", ["advfirewall", "firewall", "delete", "rule", "name=" + Server], false);
-        if (listen.Contains("0.0.0.0")) { Step("Mở tường lửa cho mạng riêng"); Tool("netsh.exe", ["advfirewall", "firewall", "add", "rule", "name=" + Server, "dir=in", "action=allow", "protocol=TCP", "localport=" + port, "profile=private"], false); }
+        if (listen.Contains("0.0.0.0")) { Step("Mở tường lửa cho mạng riêng"); Tool("netsh.exe", ["advfirewall", "firewall", "add", "rule", "name=" + Server, "dir=in", "action=allow", "protocol=TCP", "localport=" + port + (tls > 0 ? "," + tls : ""), "profile=private"], false); }
         Tool("sc.exe", ["start", Server]);
         var url = $"http://localhost:{port}"; Step("Chờ máy chủ chạy"); WaitFor(url + "/health", "Máy chủ chưa trả lời. Xem lỗi trong Event Viewer, mục Windows Logs, Application.");
 
@@ -88,6 +89,8 @@ class Setup
         Command("Chợ thông minh - Trình diễn", $"\"{Path.Combine(app, ServerExe)}\" --DataDir \"{demo}\" --demo true");
         Command("Chợ thông minh - Trình diễn (làm lại từ đầu)", $"\"{Path.Combine(app, ServerExe)}\" --DataDir \"{demo}\" --demo new", false);
         Console.WriteLine($"\nXong. Mở {url} để dùng, lần đầu trang sẽ yêu cầu tạo tài khoản quản trị.\nDữ liệu, ảnh và bản sao lưu nằm ở {data}.");
+        if (tls > 0 && !HttpsOn(url)) Console.WriteLine("Chú ý: HTTPS chưa bật được, nên camera và micro ở máy khác chưa dùng được. Máy này vẫn dùng bình thường. Hãy chụp màn hình này gửi người lập trình.");
+        else if (tls > 0) Console.WriteLine($"Điện thoại và máy khác cần cài chứng chỉ một lần. Mở {url}/ket-noi để xem địa chỉ và cách làm.");
         if (!_quiet) try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch (System.ComponentModel.Win32Exception) { }
     }
 
@@ -108,7 +111,7 @@ class Setup
                 Step("Tạo cơ sở dữ liệu"); Sql($"create database if not exists `{name}` character set utf8mb4 collate utf8mb4_0900_ai_ci");
                 Account(DbUser, main, name); Account(DemoUser, demo, name + "_demo");
                 string Conn(string user, string pass, string db) => new MySqlConnectionStringBuilder { Server = "127.0.0.1", Port = port, Database = db, UserID = user, Password = pass }.ConnectionString;
-                Write(config, new { ConnectionStrings = new { Main = Conn(DbUser, main, name) }, Listen = $"http://{(lan ? "0.0.0.0" : "localhost")}:{web}" });
+                Write(config, new { ConnectionStrings = new { Main = Conn(DbUser, main, name) }, Listen = $"http://{(lan ? "0.0.0.0" : "localhost")}:{web}", Https = new { Port = lan ? int.TryParse(Ask("cong-https", "Cổng HTTPS", "5443"), out var tls) ? tls : 5443 : 0 } });
                 Write(demoConfig, new { ConnectionStrings = new { Main = Conn(DemoUser, demo, name + "_demo") } });
                 return;
 
@@ -125,6 +128,12 @@ class Setup
             catch (MySqlException e) when (!_quiet && tries < 3) { Console.WriteLine($"Không vào được MySQL: {e.Message} Thử lại."); }
         }
     }
+    /// <summary>Bản cài trước chưa có HTTPS thì bật thêm, nếu máy chủ đó đã mở cho máy khác dùng.</summary>
+    static void AddHttps(string config)
+    {
+        var j = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(config))!.AsObject(); if (j.ContainsKey("Https") || j["Listen"]?.ToString().Contains("0.0.0.0") != true) return;
+        Step("Bật HTTPS cho máy khác trong mạng"); j["Https"] = new System.Text.Json.Nodes.JsonObject { ["Port"] = 5443 }; Write(config, j);
+    }
     static string Password() => Convert.ToHexString(RandomNumberGenerator.GetBytes(16)) + "aA1!"; // đủ loại ký tự cho máy bật kiểm tra mật khẩu
     static void Write(string file, object o) => File.WriteAllText(file, JsonSerializer.Serialize(o, new JsonSerializerOptions { WriteIndented = true }));
     bool Yes(string key, string question) => Ask(key, question + " (co/khong)", "khong").ToLowerInvariant() is "co" or "có" or "c" or "y" or "yes";
@@ -140,11 +149,16 @@ class Setup
     {
         var app = Path.Combine(_apps, "MayCan"); var data = Path.Combine(_data, "MayCan"); var config = Path.Combine(data, "scale.json"); var from = Payload("may-can", ScaleExe);
         Protect(data, $"{Service}:(OI)(CI)R");
-        if (File.Exists(config)) Step("Giữ nguyên scale.json của lần cài trước");
+        if (File.Exists(config))
+        {
+            Step("Giữ nguyên scale.json của lần cài trước"); var text = File.ReadAllText(config);
+            try { if (ScaleConfig.Origin(text) is { } was && Secure(was) is var now && now != was) File.WriteAllText(config, ScaleConfig.Move(text, was, now)); }
+            catch (SetupException e) { Step("Chưa chuyển sang HTTPS được, giữ địa chỉ cũ. " + e.Message); }
+        }
         else
         {
             var ports = Ports(); Console.WriteLine($"\nCác cổng COM trên máy: {(ports.Length > 0 ? string.Join(", ", ports) : "chưa thấy, hãy cắm cân vào")}");
-            var port = Ask("cong", "Cân ở cổng nào", ports.FirstOrDefault() ?? "COM3"); var baud = Ask("toc-do", "Tốc độ theo tài liệu của cân", "9600"); var server = Ask("may-chu", "Địa chỉ máy chủ", "http://localhost:5080").TrimEnd('/');
+            var port = Ask("cong", "Cân ở cổng nào", ports.FirstOrDefault() ?? "COM3"); var baud = Ask("toc-do", "Tốc độ theo tài liệu của cân", "9600"); var server = Ask("may-chu", "Địa chỉ máy chủ", "http://localhost:5080").TrimEnd('/'); if (!server.Contains("://")) server = "http://" + server; server = Secure(server);
             var key = Ask("khoa-can", "Khóa của cân, lấy ở trang Quản trị, thẻ Cân (để trống thì không tự cập nhật)"); var pub = key == "" ? "" : Ask("khoa-cong-khai", "Khóa công khai để kiểm bản cập nhật");
             if (!int.TryParse(baud, out _)) throw new SetupException("Tốc độ phải là một số, ví dụ 9600.");
             File.WriteAllText(config, ScaleConfig.Fill(File.ReadAllText(Path.Combine(from, "scale.json")), port, baud, server, key, pub));
@@ -157,6 +171,35 @@ class Setup
         Link("Kiểm tra cân", "http://localhost:5081");
         Console.WriteLine($"\nXong. Mở http://localhost:5081 để xem cân gửi gì. Số sai thì sửa {config} rồi khởi động lại máy.");
     }
+    /// <summary>Máy chủ ở máy khác và có HTTPS thì cài chứng chỉ của nó vào máy này rồi dùng địa chỉ HTTPS. Người cài phải đối chiếu mã trước.</summary>
+    string Secure(string server)
+    {
+        if (!Uri.TryCreate(server, UriKind.Absolute, out var u)) throw new SetupException("Địa chỉ máy chủ không đúng, ví dụ http://192.168.1.10:5080.");
+        if (u.IsLoopback || u.Scheme == "https") return server;
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+            using var info = JsonDocument.Parse(http.GetStringAsync(server + "/api/v1/https").GetAwaiter().GetResult()); if (!info.RootElement.GetProperty("on").GetBoolean()) return server;
+            using var root = X509CertificateLoader.LoadCertificate(http.GetByteArrayAsync(server + "/chung-chi.crt").GetAwaiter().GetResult());
+            var print = root.GetCertHashString(HashAlgorithmName.SHA256); var to = $"https://{u.Host}:{info.RootElement.GetProperty("port").GetInt32()}";
+            // Kiểm bằng đúng chứng chỉ vừa tải trước khi cài: sai địa chỉ hay sai máy thì dừng, không để lại gì trên máy này.
+            using (var check = new HttpClient(new HttpClientHandler { ServerCertificateCustomValidationCallback = (_, cert, _, _) => cert is not null && cert.MatchesHostname(u.Host) && Issued(cert, root) }) { Timeout = TimeSpan.FromSeconds(10) }) check.GetStringAsync(to + "/health").GetAwaiter().GetResult();
+            using var store = new X509Store(StoreName.Root, StoreLocation.LocalMachine); store.Open(OpenFlags.ReadWrite);
+            if (store.Certificates.Find(X509FindType.FindByThumbprint, root.Thumbprint, false).Count == 0)
+            {
+                Console.WriteLine($"\nMã SHA-256 của chứng chỉ máy chủ:\n{string.Join(" ", print.Chunk(4).Select(c => new string(c)))}\nTrên máy chủ mở http://localhost:{u.Port}/ket-noi và so với mã ở đó.");
+                var same = _quiet ? Ask("van-tay", "").Replace(" ", "").Equals(print, StringComparison.OrdinalIgnoreCase) : Yes("van-tay-khop", "Hai mã giống hệt nhau?");
+                if (!same) throw new SetupException("Chưa xác nhận được chứng chỉ của máy chủ. Cài tự động thì thêm --van-tay với mã ở trang đó.");
+                Step("Cài chứng chỉ của máy chủ"); store.Add(root);
+            }
+            return to;
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or CryptographicException) { throw new SetupException($"Không nối được máy chủ {server}. Kiểm tra máy chủ đã bật và hai máy cùng mạng. {e.GetBaseException().Message}"); }
+    }
+    static bool Issued(X509Certificate2 cert, X509Certificate2 root)
+    {
+        using var c = new X509Chain(); c.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust; c.ChainPolicy.CustomTrustStore.Add(root); c.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck; return c.Build(cert);
+    }
     static string[] Ports() { using var k = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DEVICEMAP\SERIALCOMM"); return k is null ? [] : k.GetValueNames().Select(n => k.GetValue(n)?.ToString() ?? "").Where(p => p != "").Order().ToArray(); }
 
     // ---- Gỡ ----
@@ -166,6 +209,7 @@ class Setup
         Tool("netsh.exe", ["advfirewall", "firewall", "delete", "rule", "name=" + Server], false);
         foreach (var d in Places()) foreach (var f in new[] { "Chợ thông minh.url", "Chợ thông minh - Trình diễn.cmd", "Chợ thông minh - Trình diễn (làm lại từ đầu).cmd", "Kiểm tra cân.url" }) File.Delete(Path.Combine(d, f));
         foreach (var d in new[] { "MayChu", "MayCan" }.Select(d => Path.Combine(_apps, d)).Where(Directory.Exists)) Directory.Delete(d, true);
+        using (var store = new X509Store(StoreName.Root, StoreLocation.LocalMachine)) { store.Open(OpenFlags.ReadWrite); foreach (var c in store.Certificates.Where(c => c.Subject.StartsWith("CN=Cho thong minh ") && c.Subject == c.Issuer)) { Step("Bỏ chứng chỉ của máy chủ"); store.Remove(c); } }
         if (Directory.Exists(_apps) && !Directory.EnumerateFileSystemEntries(_apps).Any()) Directory.Delete(_apps);
         Console.WriteLine($"\nĐã gỡ chương trình. Dữ liệu vẫn còn: cơ sở dữ liệu trong MySQL và thư mục {_data}. Cài lại sẽ dùng tiếp.");
     }
@@ -205,6 +249,7 @@ class Setup
         Tool("sc.exe", ["create", name, "binPath=", command, "start=", "auto", "obj=", @"NT AUTHORITY\LocalService", "DisplayName=", title, .. needs is null ? Array.Empty<string>() : ["depend=", needs]]);
         Tool("sc.exe", ["failure", name, "reset=", "86400", "actions=", "restart/10000/restart/10000/restart/60000"], false);
     }
+    static bool HttpsOn(string url) { using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) }; try { using var j = JsonDocument.Parse(http.GetStringAsync(url + "/api/v1/https").GetAwaiter().GetResult()); return j.RootElement.GetProperty("on").GetBoolean(); } catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException) { return false; } }
     static void WaitFor(string url, string fail)
     {
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };

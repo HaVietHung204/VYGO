@@ -162,10 +162,14 @@ public class StallTests(AppFixture app)
             q.Headers.Authorization = new AuthenticationHeaderValue("Bearer", o.Auth.AccessToken); return await o.Http.SendAsync(q);
         }
         Assert.Equal(HttpStatusCode.BadRequest, (await Up("<script>"u8.ToArray(), "a.jpg")).StatusCode);
-        Assert.True((await Up([0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3], "a.html")).IsSuccessStatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Up([0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3], "a.jpg")).StatusCode);
+        using var bmp = new SkiaSharp.SKBitmap(30, 20); using var png = bmp.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+        Assert.True((await Up(png.ToArray(), "a.html")).IsSuccessStatusCode);
         var url = (await o.Get<List<ProductDto>>($"stalls/{stall}/products"))[0].ImageUrl!;
         Assert.EndsWith(".jpg", url);
         Assert.Equal("image/jpeg", (await o.Http.GetAsync(url)).Content.Headers.ContentType!.MediaType);
+        // Đổi ảnh thì ảnh cũ không còn trên máy chủ.
+        Assert.True((await Up(png.ToArray(), "b.png")).IsSuccessStatusCode); Assert.NotEqual("image/jpeg", (await o.Http.GetAsync(url)).Content.Headers.ContentType?.MediaType);
     }
 
     [Fact]

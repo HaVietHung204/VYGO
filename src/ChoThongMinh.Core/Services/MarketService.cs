@@ -135,6 +135,8 @@ public class StallService(AppDb db, Access access, SharedLearning shared)
     public async Task AddMember(Guid id, AddMemberRequest r)
     {
         await access.RequireOwner(id);
+        // Ai cũng đăng ký được quầy; chưa duyệt mà thêm được nhân viên thì có thể dò tên người khác từ số điện thoại.
+        if (!await db.Stalls.AnyAsync(s => s.Id == id && s.Status == StallStatus.Active)) throw AppException.Conflict("stall_not_active", "Quầy được duyệt rồi mới thêm được nhân viên.");
         var phone = Texts.NormalizePhone(r.Phone) ?? throw AppException.Invalid("bad_phone", "Số điện thoại không đúng.");
         var u = await db.Users.FirstOrDefaultAsync(x => x.Phone == phone) ?? throw new AppException(404, "user_not_found", "Số này chưa có tài khoản. Hãy nhờ người đó đăng ký trước.");
         if (await db.UserRoles.AnyAsync(x => x.UserId == u.Id && x.StallId == id)) throw AppException.Conflict("already_member", "Người này đã ở trong quầy.");

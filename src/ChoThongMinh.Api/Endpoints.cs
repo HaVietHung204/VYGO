@@ -9,6 +9,7 @@ public static class Endpoints
 {
     const string Cookie = "ctm_refresh", WebHeader = "X-Client"; const long MaxRelease = 200L * 1024 * 1024;
 
+    public static bool IsLocal(HttpContext c) => c.Connection.RemoteIpAddress is { } ip && IPAddress.IsLoopback(ip) && c.Request.Host.Host is "localhost" or "127.0.0.1" or "[::1]";
     static bool IsWeb(HttpContext c) => c.Request.Headers[WebHeader] == "web";
 
     /// <summary>Web giữ mã làm mới trong cookie HttpOnly nên mã JavaScript không đọc được; app nhận trong nội dung trả về.</summary>
@@ -33,7 +34,8 @@ public static class Endpoints
         auth.MapPost("/setup", async (SetupRequest r, AuthService s, HttpContext c) =>
         {
             // Chỉ người ngồi tại máy chủ mới tạo được quản trị viên đầu tiên.
-            if (c.Connection.RemoteIpAddress is not { } ip || !IPAddress.IsLoopback(ip)) throw new AppException(403, "local_only", "Chỉ cài đặt lần đầu được ngay trên máy chủ.");
+            // Tên máy phải là localhost, để trang lạ mở trên máy chủ không mượn trình duyệt gọi vào đây được.
+            if (!IsLocal(c)) throw new AppException(403, "local_only", "Chỉ cài đặt lần đầu được ngay trên máy chủ.");
             return Send(c, await s.Setup(r));
         });
         auth.MapPost("/register", async (RegisterRequest r, AuthService s, HttpContext c) => Send(c, await s.Register(r)));
@@ -78,6 +80,7 @@ public static class Endpoints
         var agent = api.MapGroup("/scale-agent").WithTags("Máy cân");
         agent.MapPost("/heartbeat", (ScaleHeartbeat h, [FromHeader(Name = "X-Scale-Key")] string? key, ScaleFleetService s) => s.Heartbeat(key, h));
         agent.MapGet("/releases/{id:guid}", async (Guid id, [FromHeader(Name = "X-Scale-Key")] string? key, ScaleFleetService s) => Results.File(await s.Download(key, id), "application/zip"));
+        api.MapGet("/https", (IServiceProvider s) => s.GetService<LocalHttps>()?.Info ?? new(false, 0, "", [])).WithTags("Hệ thống");
         api.MapGet("/version", (AppVersionDto v) => v).WithTags("Hệ thống");
 
         var markets = api.MapGroup("/markets").WithTags("Chợ");

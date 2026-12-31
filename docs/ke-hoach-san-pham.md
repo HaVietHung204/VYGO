@@ -53,6 +53,20 @@ Trạng thái: **Xong**, **Đang làm**, **Chưa làm**, **Chờ** (cần thứ 
 | Bộ cài cho Windows | Bấm đúp là cài được máy chủ hoặc máy cân, cài đè và gỡ không mất dữ liệu | Xong; mới thử bằng Wine, chưa thử trên Windows thật |
 | Bộ đo AI | Từ thư mục ảnh ra tỷ lệ đúng, sai và tốc độ | Xong; cần ảnh hàng thật ở chợ |
 
+## Đợt 6: An toàn trước khi cho nhiều quầy dùng
+
+| Việc | Xong khi | Trạng thái |
+|---|---|---|
+| HTTPS trong mạng chợ | Máy khác dùng được camera, micro, bán khi mất mạng; mật khẩu được mã hóa | Xong với Chromium trên Linux; chưa thử máy chủ Windows, Android, iPhone |
+| Rà soát bảo mật | Mọi địa chỉ API từ chối người lạ, có bài kiểm thử giữ điều đó | Tự rà xong; trước khi bán rộng nên thuê bên ngoài kiểm tra |
+| Thử tải | Nhiều cân cùng bán không chậm, không sai sổ | 100 cân, 100 khách trên máy 4 nhân CPU: sổ khớp, 95% lượt lưu hóa đơn dưới 0,4 giây, nhận món dưới 1 giây. Chưa thử nhiều cân cùng hỏi trợ lý AI và nói |
+
+Còn để lại, cần quyết định sau:
+
+- App điện thoại vẫn nối được bằng `http` trong mạng nội bộ, khi đó mật khẩu không được mã hóa. Bật `Https:Only` để cấm, sau khi đã thử app với chứng chỉ trên điện thoại thật.
+- Ai biết số điện thoại của người bán có thể cố nhập sai để khóa đăng nhập 15 phút. Máy đang đăng nhập không bị ảnh hưởng.
+- Đăng ký chưa xác minh số điện thoại, vì chưa có dịch vụ tin nhắn.
+
 ## Cần hỏi trước khi bán cho chợ thật
 
 - **Đo lường:** cân dùng để mua bán có thể phải kiểm định. Nên mua cân đã kiểm định rồi nối vào, không tự chế phần đo. Hỏi cơ quan đo lường địa phương.

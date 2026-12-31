@@ -11,4 +11,9 @@ public static class ScaleConfig
         Set("Port", S(port)); Set("Baud", baud); Set("Origins", $"[ {S(server)} ]"); Set("Server", S(key == "" ? "" : server)); Set("Key", S(key)); Set("PublicKey", S(publicKey));
         return text;
     }
+
+    /// <summary>Đổi mọi chỗ ghi địa chỉ máy chủ cũ sang địa chỉ mới, các mục khác giữ nguyên.</summary>
+    public static string Move(string text, string from, string to) => text.Replace($"\"{from}\"", $"\"{to}\"", StringComparison.OrdinalIgnoreCase);
+    /// <summary>Địa chỉ trang web đang ghi trong scale.json.</summary>
+    public static string? Origin(string text) => Regex.Match(text, "\"Origins\"\\s*:\\s*\\[\\s*\"([^\"]*)\"") is { Success: true } m ? m.Groups[1].Value : null;
 }

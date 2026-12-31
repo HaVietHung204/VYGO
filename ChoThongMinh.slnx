@@ -8,6 +8,7 @@
     <Project Path="src/ChoThongMinh.Web/ChoThongMinh.Web.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/ChoThongMinh.Load/ChoThongMinh.Load.csproj" />
     <Project Path="tests/ChoThongMinh.Tests/ChoThongMinh.Tests.csproj" />
   </Folder>
 </Solution>

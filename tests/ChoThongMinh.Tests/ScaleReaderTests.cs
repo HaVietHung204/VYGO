@@ -16,6 +16,9 @@ public class ScaleReaderTests
             File.WriteAllText(file, ScaleConfig.Fill(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "scale.json")), @"\\.\COM12", "4800", "http://192.168.1.10:5080", "khoa", "MFk+/w=="));
             var s = new ConfigurationBuilder().AddJsonFile(file).Build().Get<ScaleSettings>()!;
             Assert.Equal((@"\\.\COM12", 4800, "http://192.168.1.10:5080", "khoa", "MFk+/w==", "http://localhost:5081"), (s.Port, s.Baud, s.Server, s.Key, s.PublicKey, s.Listen)); Assert.Equal(["http://192.168.1.10:5080"], s.Origins);
+            // Máy chủ chuyển sang HTTPS: đổi cả trang được phép lẫn máy chủ, không đụng địa chỉ của chính chương trình đọc cân.
+            var old = File.ReadAllText(file); Assert.Equal("http://192.168.1.10:5080", ScaleConfig.Origin(old)); File.WriteAllText(file, ScaleConfig.Move(old, "http://192.168.1.10:5080", "https://192.168.1.10:5443"));
+            s = new ConfigurationBuilder().AddJsonFile(file).Build().Get<ScaleSettings>()!; Assert.Equal(("https://192.168.1.10:5443", "khoa", "http://localhost:5081"), (s.Server, s.Key, s.Listen)); Assert.Equal(["https://192.168.1.10:5443"], s.Origins);
         }
         finally { File.Delete(file); }
     }
